@@ -12,3 +12,5 @@ These are executable snapshots from Toolsmith commit `244fc581dba7d04a31ae732903
 - [ab-eval-tally](tools/ab-eval-tally) aggregates the older paired conversation reviews. Its schema is specific to that workflow.
 
 Run a tool with `--help` for the input format and side effects. These local sessions have the host's permissions and consume the selected account's quota. Use only trusted fixtures and synthetic data. Never send credentials through Rex arguments. Keep logs and per-user configuration outside Git. Only stop sessions created for the current run.
+
+The underlying Rex guide is available via `rex __internal skill`. The upstream [wording test guidance](https://github.com/obra/superpowers/blob/v7.1.0/skills/writing-skills/SKILL.md#L295-L305) and [pressure scenarios](https://github.com/obra/superpowers/blob/v7.1.0/skills/writing-skills/references/testing-skills-with-subagents.md) explain how to design a comparison.

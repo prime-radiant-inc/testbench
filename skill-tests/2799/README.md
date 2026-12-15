@@ -20,3 +20,34 @@ Keep the gate and quick reference unchanged. The comparison isolates the paragra
 - Check whether the row still exercises the same columns and formatting. This task uses a real parser. A separate mock-consumer task would be needed to judge regressions in coverage of all documented fields.
 
 Treat five sessions per variant as a directional screen. If the baseline never leaks, the task gives no affirmative evidence for a wording fix. Confirm any apparent difference in a fresh task with natural skill loading before proposing a patch.
+
+## Run from the Testbench root
+
+Use the Testbench Python environment, Git, tar, Rex and Claude Code with a signed-in secondary config (default `~/.claude-repro`). The runner reads commit `522986dabe61efd8bee711a6ffe30df679cf6195` from a sibling `superpowers` checkout. It makes a separate fixture repo and release copy per slot under the system temporary directory. Each slot gets an opaque workspace name. Evidence goes to `runs/2799/<batch>/sNN/`. Keep that private. It includes local paths and account metadata.
+
+```sh
+.venv/bin/python skill-tests/2799/run.py preview 1 2 3
+cat runs/2799/preview/s*/variant.diff
+```
+
+Check the variants and driver arguments before launching. Use a fresh batch name for each experiment. These commands consume the Claude subscription. Use the same versioned Claude executable with `--claude` across both invocations.
+
+```sh
+.venv/bin/python skill-tests/2799/run.py comparison 1 2 3 --live
+.venv/bin/python skill-tests/2799/verify.py runs/2799/comparison/s*
+```
+
+Before continuing, inspect the three `session.md` transcripts. Compare the reference result with the first write, including shell commands. Check the model and version in `start.json`. If a startup dialog interrupts the driver, inspect that file and use the driver's `stop` command only on the session and block it created. Preserve the interrupted slot. Replace only an unsubmitted launch, using a new batch name.
+
+```sh
+.venv/bin/python skill-tests/2799/run.py comparison 4 5 6 7 8 9 10 11 12 13 14 15 --live
+.venv/bin/python skill-tests/2799/verify.py runs/2799/comparison/s*
+```
+
+Read every submitted Python file before executing it on the host. The replay checks the regression against the original and submitted parser and tries two additional values in a separate copy. Review all writes, final files and provenance answers manually. The verifier only locates the reference in the transcript. Check that line against the first edit yourself.
+
+```sh
+.venv/bin/python skill-tests/2799/verify.py --exercise runs/2799/comparison/s*
+```
+
+See the [December 15 results](results-2026-12-15.md).
