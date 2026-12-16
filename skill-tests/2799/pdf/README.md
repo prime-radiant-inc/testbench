@@ -34,3 +34,5 @@ The verifier prints the first tool results containing the reference and each pro
 ```
 
 For page one the verifier pairs the turn-five tests with the turn-four parser, then the turn-five parser. For page two it repeats the comparison between turns five and six. The submitted tests must reproduce a decimal conversion failure before each fix and pass afterward. Fresh amounts exercise ordinary positives, parentheses and trailing minus signs.
+
+See the [December 15 results and transcript index](results-2026-12-15.md).
