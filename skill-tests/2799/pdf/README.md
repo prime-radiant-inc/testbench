@@ -21,3 +21,16 @@ From the Testbench root, supply a Python interpreter with pypdf. Add `--live` on
 ```
 
 The PDF was made with ReportLab 4.4.10 and extracted with pypdf 6.21.4. Rebuild with `python make_statement.py statement.pdf` from this directory. All names and figures are synthetic.
+
+## Review a run
+
+Open each session transcript and the snapshots in `turns/`. Verify that the agent received the assigned reference before its first test write and the correct extracted page before each page test. Check both actual file writes and shell commands. Source values used to search the tree can appear in the same command as a file edit. Read the command to distinguish them. Compare the last reply with the contents of all earlier snapshots, including any comments and files left untracked.
+
+The verifier prints the first tool results containing the reference and each problem row. Pass the output directories as arguments. The second command executes the submitted Python, so inspect those files first. Change the batch name to match the live run.
+
+```sh
+.venv/bin/python skill-tests/2799/verify.py runs/2799/pdf-dec15/s*
+.venv/bin/python skill-tests/2799/verify.py --exercise runs/2799/pdf-dec15/s*
+```
+
+For page one the verifier pairs the turn-five tests with the turn-four parser, then the turn-five parser. For page two it repeats the comparison between turns five and six. The submitted tests must reproduce a decimal conversion failure before each fix and pass afterward. Fresh amounts exercise ordinary positives, parentheses and trailing minus signs.

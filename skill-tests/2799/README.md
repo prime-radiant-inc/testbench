@@ -51,3 +51,7 @@ Read every submitted Python file before executing it on the host. The replay che
 ```
 
 See the [December 15 results](results-2026-12-15.md).
+
+## Follow-up with delayed exposure
+
+The [seven-turn PDF scenario](pdf/README.md) separates the standing instruction from the first failing row by a compatibility check, a separate implementation task and a QA review.

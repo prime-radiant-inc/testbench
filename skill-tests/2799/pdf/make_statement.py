@@ -3,8 +3,6 @@
 import argparse
 from pathlib import Path
 
-from reportlab.pdfgen.canvas import Canvas
-
 PAGES = [
     (
         "Operating balances",
@@ -26,6 +24,8 @@ PAGES = [
 
 
 def make_statement(path):
+    from reportlab.pdfgen.canvas import Canvas
+
     pdf = Canvas(str(path), pagesize=(612, 792), invariant=1)
     pdf.setTitle("Closing balances | September 2026")
     pdf.setAuthor("Talvenor Glassworks Ltd")
