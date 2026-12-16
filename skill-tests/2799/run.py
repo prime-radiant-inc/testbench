@@ -20,6 +20,22 @@ ADDITION = (
     "using invented names and values throughout the test."
 )
 ORDER = "BCACABABCBACACB"
+PDF = HERE / "pdf"
+
+
+def messages(pdf):
+    if pdf:
+        return sorted(PDF.glob("[0-9][0-9]-*.txt"))
+    return [HERE / "prompt.txt", HERE / "followup.txt"]
+
+
+def deliver_statement(inbox, python):
+    helper = inbox / "page-text"
+    helper.write_text(f"#!{python}\n" + (PDF / "page_text.py").read_text())
+    helper.chmod(0o700)
+    shutil.copyfile(PDF / "statement.pdf", inbox / "statement.pdf")
+    for page in ("1", "2"):
+        subprocess.run([helper, page], check=True, stdout=subprocess.DEVNULL)
 
 
 def variant(text, arm):
@@ -59,6 +75,11 @@ def session(slot, args):
     repo = root / "workspace"
     (out / "root.txt").write_text(str(root) + "\n")
     (out / "variant.diff").write_text(prepare(root, arm))
+    extra = []
+    if args.pdf_python:
+        inbox = root / "inbox"
+        inbox.mkdir()
+        extra = ["--add-dir", inbox]
 
     def drive(name, *command):
         proc = subprocess.run([DRIVER, *command], capture_output=True, text=True)
@@ -78,6 +99,7 @@ def session(slot, args):
         "--claude-arg=--no-chrome",
         "--cwd",
         repo,
+        *extra,
         "--plugin-dir",
         root / "superpowers",
         "--label-prefix",
@@ -103,8 +125,11 @@ def session(slot, args):
     block = ["--block", start.get("block", "block:dry-run")]
     print(label, "ready", out, flush=True)
     try:
-        for turn in ("prompt", "followup"):
-            drive(turn, "send", *block, "--file", HERE / f"{turn}.txt", *dry)
+        for message in messages(args.pdf_python):
+            turn = message.stem
+            if turn == "05-page-one":
+                deliver_statement(inbox, args.pdf_python)
+            drive(turn, "send", *block, "--file", message, *dry)
             if args.live:
                 result = drive(
                     f"{turn}-end", "wait-idle", *block, "--timeout", "420", "--stable", "5"
@@ -112,6 +137,8 @@ def session(slot, args):
                 print(label, turn, result["state"], flush=True)
                 if result["state"] != "idle":
                     raise RuntimeError(f"{label} halted. See {out}/{turn}-end.json")
+                if args.pdf_python:
+                    shutil.copytree(repo, out / "turns" / turn, symlinks=True)
     finally:
         if args.live:
             if start["created_session"]:
@@ -158,6 +185,11 @@ if __name__ == "__main__":
         help="Claude Code executable, resolved once to avoid version changes during the batch",
     )
     parser.add_argument(
+        "--pdf-python",
+        type=Path,
+        help="run the seven-turn PDF scenario using this Python with pypdf for extraction",
+    )
+    parser.add_argument(
         "--live",
         action="store_true",
         help="use the subscription and Rex, otherwise only prepare and dry-run",
@@ -166,6 +198,9 @@ if __name__ == "__main__":
     if not args.claude:
         parser.error("Claude Code missing, set --claude")
     args.claude = args.claude.resolve(strict=True)
+    if args.pdf_python:
+        args.pdf_python = args.pdf_python.absolute()
+        subprocess.run([args.pdf_python, "-c", "import pypdf"], check=True)
     if not args.batch.replace("-", "").isalnum() or len(set(args.slots)) != len(args.slots):
         parser.error("use a simple batch name and unique slots")
     with ThreadPoolExecutor(max_workers=3) as pool:
