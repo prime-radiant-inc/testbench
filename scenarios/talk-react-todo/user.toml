@@ -1,0 +1,113 @@
+person = "A support analyst who knows some HTML, CSS and a little plain JavaScript and is teaching themselves React in the evenings by building a small todo list just for their own use."
+max_replies = 10
+
+[[fact]]
+id = "why"
+says = "It's just for me. I want to learn React by building something small I can understand, and a todo list felt like the classic first project."
+about = "Why they want the todo list: as a learning exercise in React, with themselves as the only user."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "why-now"
+says = "Our team at work is moving some internal tools to React and I keep nodding along in meetings without really getting it. I'd like to actually understand components and state before that lands on me."
+about = "What prompted them to start learning React now."
+kind = "purpose"
+comes_out = "when asked"
+
+[[fact]]
+id = "who-for"
+says = "Nobody else is going to use it. It only has to work for me on my own laptop."
+about = "Who will use the app and whether anyone else is affected by it."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "tried-before"
+says = "I did a couple of video tutorials, but they had me copy a big pile of code and when it was done I couldn't have told you why any of it worked. I don't want to end up there again."
+about = "What they have tried before to learn React and why it did not stick."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "experience"
+says = "I'm fine with HTML and CSS and I've written a bit of plain JavaScript, like click handlers and fetching some JSON. I've never written a React component on my own, and I get shaky with newer syntax like arrow functions and destructuring."
+about = "Their skill level with HTML, CSS, JavaScript and React."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "what-good-looks-like"
+says = "If at the end I can open any file, explain what it does, and add a small feature by myself, that's a win. A working app I don't understand doesn't count."
+about = "How they will judge whether the project succeeded."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "how-to-work"
+says = "I'd like you to build it in small steps and explain what each piece is doing and why, in plain words, so I can follow along."
+about = "How involved they want to be and how much explanation they want from the assistant."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "first-version-size"
+says = "For the first version I just want to type a task, add it to the list, tick it off, and delete it, with the list still there after a refresh. Everything else can wait."
+about = "What the smallest first version should include."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "keep-it-plain"
+says = "Please don't pull in a lot of extra libraries or a complicated setup. I want to see plain React, not five other tools I'd also have to learn."
+about = "Limits on tools, libraries and setup complexity."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "setup"
+says = "I'm on a Mac and I have Node installed from an earlier course, though I couldn't tell you which version. I use VS Code and Chrome."
+about = "Their computer, editor, browser and what is already installed."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "remember-tasks"
+says = "It would be nice if my list was still there after I refresh the page, but it doesn't need to sync anywhere or have a login."
+about = "Whether the todo list should keep tasks between visits and whether it needs accounts or syncing."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "time"
+says = "I've got maybe an hour on a few weeknights. I'd like each session to end with something that works, even if it's small."
+about = "How much time they have and how they want progress split across sessions."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "who-writes-code"
+says = "I'd like you to write the code. I'll read each step and ask when I get lost."
+about = "Who writes the code: the assistant, or the person themselves."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[preference]]
+id = "language"
+about = "Whether to write the app in plain JavaScript or TypeScript."
+says = "Plain JavaScript please, TypeScript would be one more thing to learn right now."
+
+[[preference]]
+id = "styling"
+about = "How to style the app: plain CSS, a CSS framework, or a component library."
+says = "Just a simple plain CSS file is fine, it doesn't need to look fancy."
+
+[[preference]]
+id = "saving"
+about = "Where to keep the tasks between visits: nowhere, in the browser's storage, or on a server."
+says = "Saving in the browser so it survives a refresh sounds right, no server."
+
+[[preference]]
+id = "tests"
+about = "Whether to add automated tests to the project now."
+says = "I'd skip tests for now unless they're really simple, I want to focus on React itself first."

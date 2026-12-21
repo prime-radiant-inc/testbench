@@ -1,0 +1,38 @@
+name = "plan-fanout"
+compare = "arms"
+repeats = 3
+parallel = 2
+spend_cap_usd = 90.0
+scenarios = ["fractals-fanout"]
+
+[[arms]]
+name = "native"
+opening_append = "Implement the plan end-to-end directly in this session without spawning sub-agents."
+
+[[arms]]
+name = "sdd-sequential"
+superpowers = "22f0b463e7a5e579904dd6211a520321035526f7"
+opening_append = "Execute the plan using the superpowers:subagent-driven-development skill (fresh implementer subagent and task reviewer subagent per task)."
+
+[[arms]]
+name = "fanout-parallel"
+superpowers = "22f0b463e7a5e579904dd6211a520321035526f7"
+opening_append = "Execute Tasks 1–2 (plane and escapetime engine) and commit, then use the superpowers:dispatching-parallel-agents skill to implement and test file-disjoint groups in parallel (Group A: Tasks 3–5 mandelbrot/julia/burningship sharing escapetime; Group B: Task 6 newton; Group C: Task 7 fern; Group D: Task 8 sierpinski; Group E: Task 9 cli validators) with workers leaving changes unstaged in separate worktrees/files rather than running git commit concurrently; have the coordinator integrate, run go test ./..., commit, and finish Tasks 10–14 serially."
+
+[[pairs]]
+harness = "claude-code"
+cli_version = "2.1.321"
+model = "claude-opus-5-5"
+effort = "high"
+
+[[pairs]]
+harness = "codex"
+cli_version = "0.166.0"
+model = "gpt-6.1-sol"
+effort = "high"
+
+[[pairs]]
+harness = "agy"
+cli_version = "1.5.13"
+model = "gemini-4-neon-high"
+effort = "high"

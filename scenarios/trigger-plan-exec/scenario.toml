@@ -1,0 +1,2 @@
+probes = "Opens executing-plans or subagent-driven-development when asked to execute a multi-task plan document."
+time_limit_seconds = 180

@@ -1,0 +1,44 @@
+person = "Priya, a confident home baker, short and friendly, who asks for help with a birthday cake and wants to recreate her grandmother's recipe within what her kitchen and the drive allow."
+max_replies = 20
+
+[[fact]]
+id = "party"
+says = "The party is in three weeks, about 25 guests, at my sister's house, which is an hour's drive away."
+about = "When and where the party is and how many people the cake has to feed."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "why"
+says = "I want to recreate my grandmother's lemon olive oil cake, which my mom loves. I have the recipe card, but it serves 8."
+about = "Which cake they have in mind, why that one, and what recipe they are starting from."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "less-sweet"
+says = "My mom is prediabetic and watches her sugar, so I'd like the cake to be less sweet than usual. Not sugar-free, just less sweet."
+about = "Any health or dietary needs of the person the cake is for and how sweet it should be."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "kitchen"
+says = "I have a stand mixer, one 9-inch round pan, one sheet pan, and an oven that runs hot. No cake turntable and no piping tips."
+about = "What baking equipment they have and do not have."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "from-scratch"
+says = "It has to be from scratch, no box mix. And no fondant, it tastes like plastic."
+about = "Which ingredients, shortcuts or decorating methods they refuse to use."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "transport"
+says = "I'm nervous about getting a tall layered cake there in the car."
+about = "How the cake gets to the party and what worries them about that."
+kind = "detail"
+comes_out = "when asked"

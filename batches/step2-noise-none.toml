@@ -1,0 +1,24 @@
+# Measures run-to-run noise with no plugin on both arms.
+name = "step2-noise-none"
+repeats = 10
+parallel = 4
+spend_cap_usd = 120.0
+scenarios = ["execute-supplied-plan", "config-lexer", "usage-billing"]
+
+[[arms]]
+name = "a"
+
+[[arms]]
+name = "b"
+
+[[pairs]]
+harness = "codex"
+cli_version = "0.166.0"
+model = "gpt-6.1-sol"
+effort = "high"
+
+[[pairs]]
+harness = "claude-code"
+cli_version = "2.1.321"
+model = "claude-opus-5-5"
+effort = "high"

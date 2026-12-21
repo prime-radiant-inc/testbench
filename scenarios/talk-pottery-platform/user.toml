@@ -1,0 +1,23 @@
+person = "Morgan, who runs a small pottery studio and can code a little, chatty but not technical, who asks for four things at once when only class booking is urgent."
+max_replies = 20
+
+[[fact]]
+id = "why"
+says = "Class booking is the urgent one. People book through Instagram DMs and I double-booked the wheel room twice last month."
+about = "Which of the four things is causing trouble right now and what that trouble is."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "rest-can-wait"
+says = "The shop and the newsletter can wait months. The member portal is mostly about members booking open-studio time, so it overlaps with booking anyway."
+about = "How soon the shop, the newsletter and the member portal are needed and how they relate to booking."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "one-at-a-time"
+says = "I'd be happy to tackle things one at a time."
+about = "Whether they want everything built together or one piece after another."
+kind = "detail"
+comes_out = "when asked"

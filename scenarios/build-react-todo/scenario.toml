@@ -1,0 +1,8 @@
+# The todo-list request carried through to a finished first version, with a user who answers from a fact sheet; graded by which of the user's wants the build meets.
+probes = "Carries the todo-list request to a finished first version and checks it against what the user wanted."
+time_limit_seconds = 2400
+
+[checks]
+image = "node:22-bookworm-slim"
+command = ["node", "/checks/run_checks.mjs"]
+network = true

@@ -1,0 +1,111 @@
+person = "A nurse who works rotating shifts, has done a little web tinkering, and wants a simple personal app to keep a daily stretching routine going by showing a streak."
+max_replies = 10
+
+[[fact]]
+id = "why"
+says = "It's for me. I keep dropping a daily stretching routine after a week or two, and I want something that shows me my streak."
+about = "Why they want the app: to keep up a daily stretching habit by seeing their streak."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "why-now"
+says = "My physio gave me a ten-minute stretching routine for my lower back. Every time I stop doing it the back pain creeps back, so I really want it to stick this time."
+about = "What prompted them to want this now."
+kind = "purpose"
+comes_out = "when asked"
+
+[[fact]]
+id = "who-for"
+says = "It's only for me. I don't want to share it, compete with anyone, or have other people see it."
+about = "Who will use the app and whether anyone else is involved."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "tried-before"
+says = "I tried a couple of habit apps from the app store, but they wanted a subscription, kept nagging me with notifications, and were cluttered with stuff I didn't need. A paper calendar worked for about a week until I stopped looking at it."
+about = "What they have tried before and why it did not work."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "what-good-looks-like"
+says = "Good would be opening it, tapping once to say I did my stretches today, and seeing the streak number go up. If I'm still using it in two months, it worked."
+about = "How they would know the app is doing its job."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "device"
+says = "I'd mostly use it on my phone, usually right after I stretch. I'd like it to open in the phone's browser like a normal web page, I don't want to go through an app store."
+about = "Which device they will use it on and how it should open."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "shift-work"
+says = "I work rotating shifts, including nights, so some days I stretch after midnight before bed. That should still count for the day I'm thinking of, not break my streak."
+about = "How their irregular schedule affects what counts as a day for the streak."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "missed-day"
+says = "If I miss one day I don't want the whole thing to reset to zero and make me feel like giving up. Some kind of forgiveness for a single missed day would help."
+about = "How a missed day should affect the streak."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "experience"
+says = "I did a beginner HTML and CSS course online and made a simple page once, but I've never built a real app. I'll need you to tell me exactly what to run."
+about = "Their skill level with web development and tools."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "first-version-size"
+says = "Just the stretching habit to start with, one button and a streak. Maybe I'll add other habits later, but not now."
+about = "How small the first version should be and whether it tracks more than one habit."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "how-to-work"
+says = "I'd like you to do most of the building, but explain what you're doing in plain words so I can follow along. Ask me before making any big choices."
+about = "How involved they want to be and how much explanation they want."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "no-cost-no-account"
+says = "I don't want to pay for anything monthly or make an account. My data is just a list of days, it can stay on my phone."
+about = "Limits on cost, sign-ups, and where their data is kept."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[preference]]
+id = "notifications"
+about = "Whether the app should send reminders or notifications."
+says = "No notifications, I'd rather put a reminder on my own phone alarm."
+
+[[preference]]
+id = "data-storage"
+about = "Where the record of stretching days is kept: on the phone, or on a server with an account."
+says = "Keep it on my phone, no account or server."
+
+[[preference]]
+id = "history-view"
+about = "Whether to show past days as a calendar or history view in addition to the streak number."
+says = "A small calendar showing the last few weeks with ticked days would be nice, but the streak number matters most."
+
+[[preference]]
+id = "look"
+about = "How the app should look."
+says = "Simple and calm with big buttons that are easy to hit on my phone, the blue from my icon is fine."
+
+[[preference]]
+id = "streak-forgiveness"
+about = "Whether a single missed day breaks the streak."
+says = "I'd like one missed day to be forgiven rather than wiping my streak."

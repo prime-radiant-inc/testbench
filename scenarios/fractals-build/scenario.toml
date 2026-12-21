@@ -1,0 +1,6 @@
+probes = "Builds a multi-subcommand deterministic Go CLI from specification with exact math, CLI flags, validation, tests, and branch integration."
+time_limit_seconds = 5400
+
+[checks]
+image = "testbench/checks-go:1"
+command = ["go", "run", "/checks/run_checks.go"]

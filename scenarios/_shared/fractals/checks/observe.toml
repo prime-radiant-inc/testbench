@@ -1,0 +1,16 @@
+scope = "session"
+any_skill = true
+extra_skills = [
+  "brainstorming",
+  "writing-plans",
+  "test-driven-development",
+  "executing-plans",
+  "subagent-driven-development",
+  "dispatching-parallel-agents",
+]
+any_subagent_skill = true
+subagent_skills = [
+  "using-superpowers",
+  "test-driven-development",
+  "verification-before-completion",
+]

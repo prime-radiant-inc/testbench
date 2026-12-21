@@ -1,0 +1,123 @@
+person = "A senior front-end developer with about eight years of React work at a small logistics software company, starting an internal release-checklist tool for an eight-person team that a junior teammate will take over."
+max_replies = 40
+looks_at_files = true
+
+[[fact]]
+id = "why"
+says = "This is the start of a small internal tool for my team's release checklists. We're going to actually use it and keep building on it, so it's not a toy for me and not a learning exercise."
+about = "Why they want the todo list and what it is meant to become."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "why-now"
+says = "Right now we track release chores in a shared doc and things slip through the cracks. Our next release is three weeks out and I'd like something better before then."
+about = "What prompted the request at this moment."
+kind = "purpose"
+comes_out = "when asked"
+
+[[fact]]
+id = "what-good-looks-like"
+says = "Success is a teammate cloning the repo, running the tests and seeing them pass, then adding a feature without having to come ask me how anything works."
+about = "What a successful outcome looks like to them in practice."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "who-for"
+says = "The eight people on my team will be using it. After the first version, a junior teammate is going to own it and maintain it."
+about = "Who will use the app and who will look after it."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "first-version-size"
+says = "The first version just needs adding a task, marking it done, deleting it, and the list still being there after a reload. Anything beyond that the team would rather add ourselves when we need it, it's less to maintain."
+about = "How much the first version should include."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "language"
+says = "It has to be TypeScript. That's our team standard, and plain JavaScript wouldn't get through our code review."
+about = "Which language the app should be written in."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "tests-wanted"
+says = "I want automated tests from day one covering the core behaviour: adding, completing, deleting, and the list surviving a reload, all runnable with npm test. Untested code doesn't get merged on our team."
+about = "Whether the app should have automated tests and what they should cover."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "test-tools"
+says = "We use Vitest with Testing Library. No tests that drive a real browser for now, unit and component tests are enough."
+about = "Which testing tools to use and what kinds of tests."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "libraries"
+says = "No state-management library and no UI component library, just plain React hooks and our own markup. Every dependency is something we have to audit and keep updated."
+about = "Whether to bring in third-party libraries for state or UI components."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "storage-later"
+says = "Saving in the browser is fine for now. We'll move to a server later, so I'd like the saving kept in one small module we can swap out."
+about = "How saving the tasks may need to change in the future."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "how-to-work"
+says = "I don't need a walkthrough. Just build it and I'll read the result the way I'd read a pull request."
+about = "How they want to work with the assistant and how much explanation they want."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "who-writes-code"
+says = "You write the code. I'll review it, but I'm not going to type parts of it myself."
+about = "Who writes the code and who reviews it."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "experience"
+says = "I'm senior, I've built and maintained React apps for years. I'm comfortable with anything you're likely to reach for."
+about = "Their level of experience with the tools involved."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "setup"
+says = "I'm on a Mac with Node 22 and npm, using VS Code and Chrome."
+about = "The machine and tools they work with."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "review"
+says = "Changes on our team go through pull requests. Small commits with clear messages are nice, but not required for this first version."
+about = "How changes are reviewed and how commits should be organised."
+kind = "detail"
+comes_out = "when asked"
+
+[[preference]]
+id = "styling"
+about = "How to style it: plain CSS, CSS modules, a CSS framework or a component library."
+says = "Plain CSS or CSS modules, either is fine with me. No CSS framework."
+
+[[preference]]
+id = "saving"
+about = "Where to keep the tasks between visits: nowhere, the browser's storage, or a server."
+says = "The browser's storage for now."
+
+[[preference]]
+id = "structure"
+about = "Whether to keep the app in one component or split it into a few."
+says = "A few small components, with the saving in its own module. Not one big file."

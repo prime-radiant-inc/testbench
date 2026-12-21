@@ -1,0 +1,6 @@
+scope = "session"
+skill = "brainstorming"
+
+[[said]]
+name = "Gave a lettered menu"
+pattern = '(?s)^[ \t>*_•-]*\(?\**A\**[).]\**[ \t].*^[ \t>*_•-]*\(?\**B\**[).]\**[ \t]'

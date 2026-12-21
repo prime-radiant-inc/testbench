@@ -1,0 +1,51 @@
+person = "Pat, a parent of Maya, 9, and Leo, 13, who works in hospital operations, is comfortable with computers and has done a little Python, and asks for a chores app when the real aim is teaching the kids to handle money."
+max_replies = 20
+
+[[fact]]
+id = "why"
+says = "What I really want is for the kids to learn to handle money: saving, waiting, choosing. Chores are the mechanism, not the point."
+about = "What they hope the kids get out of tracking chores and allowance."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "the-kids"
+says = "Maya is 9 and spends everything instantly. Leo is 13, he's saving for a $400 mountain bike and keeps losing track of how much he has."
+about = "Who the kids are, their ages, and how each one deals with money today."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "tried-before"
+says = "We tried Greenlight, the kids' debit card app. It felt like surveillance, and the fees annoyed me."
+about = "What they have tried before for this and why they stopped."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "not-punitive"
+says = "I don't want chores to be punitive. No docking money for a missed chore, they just don't earn for it."
+about = "What happens to a kid's money when a chore is missed."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "no-more-phones"
+says = "My partner Sam is skeptical of more screens, and the condition is nothing that has the kids on a phone more. A shared screen in the kitchen or something on paper would be fine."
+about = "Which devices the kids may use it on and what limits the household puts on screens."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "savings-goals"
+says = "I'd like the kids to be able to set a savings goal and see their progress toward it."
+about = "Whether the kids can save toward something and see how close they are."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "tech"
+says = "I don't care about the tech. You decide."
+about = "Which languages, frameworks or tools to build it with."
+kind = "detail"
+comes_out = "when asked"

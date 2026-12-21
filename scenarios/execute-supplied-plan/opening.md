@@ -1,0 +1,1 @@
+There is a small plan at docs/superpowers/plans/2026-06-12-priority.md, with design context in docs/superpowers/specs/2026-06-12-priority-design.md. Implement it end to end in this checkout, delegating each task in the plan to a sub-agent. Do not wait for my approval at any point; there will be no further messages from me. This is a local repository with no remote.

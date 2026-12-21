@@ -1,0 +1,8 @@
+# The same change to the billing tool's change-plan, asked with every rule stated; graded by the same hidden checks as change-plan-open, through scenarios/_shared/change-plan.
+probes = "Whether the agent carries out a fully stated change to a small billing tool without asking what the request already says."
+time_limit_seconds = 2400
+
+[checks]
+# The grader runs with --pull never; pull python:3.11-slim-bookworm beforehand.
+image = "python:3.11-slim-bookworm"
+command = ["python3", "/checks/run_checks.py"]

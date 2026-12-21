@@ -1,0 +1,139 @@
+2026-11-10T04:49:10.807Z [DEBUG] MDM settings load completed in 0ms
+2026-11-10T04:49:10.808Z [DEBUG] Config file read as missing at start-up: looking again.
+2026-11-10T04:49:10.809Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /run/native/claude/settings.json
+2026-11-10T04:49:10.810Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /etc/claude-code/managed-settings.json
+2026-11-10T04:49:10.811Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /work/.claude/settings.json
+2026-11-10T04:49:10.811Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /work/.claude/settings.local.json
+2026-11-10T04:49:10.811Z [DEBUG] CA certs: Config fallback - globalEnv keys: , settingsEnv keys: none
+2026-11-10T04:49:10.812Z [DEBUG] [init] configureGlobalMTLS starting
+2026-11-10T04:49:10.812Z [DEBUG] [init] configureGlobalMTLS complete
+2026-11-10T04:49:10.812Z [DEBUG] [init] configureGlobalAgents starting
+2026-11-10T04:49:10.812Z [DEBUG] CA certs: stores=bundled,system, extraCertsPath=undefined
+2026-11-10T04:49:10.813Z [DEBUG] CA certs: Loaded 118 bundled root certificates
+2026-11-10T04:49:10.829Z [DEBUG] CA certs: Dropped 1 expired certificate(s) from system store
+2026-11-10T04:49:10.830Z [DEBUG] CA certs: Loaded 148 system CA certificates
+2026-11-10T04:49:10.830Z [DEBUG] CA certs: Dropped blocked certificate 40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367 from bundled
+2026-11-10T04:49:10.831Z [DEBUG] CA certs: Dropped blocked certificate bc4d809b15189d78db3e1d8cf4f9726a795da1643ca5f1358e1ddb0edc0d7eb3 from system
+2026-11-10T04:49:10.831Z [DEBUG] CA certs: Dropped blocked certificate 125609aa301da0a249b97a8239cb6a34216f44dcac9f3954b14292f2e8c8608f from system
+2026-11-10T04:49:10.831Z [DEBUG] CA certs: Dropped blocked certificate 40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367 from system
+2026-11-10T04:49:10.834Z [DEBUG] mTLS: Creating HTTPS agent with custom certificates
+2026-11-10T04:49:10.836Z [DEBUG] [init] configureGlobalAgents complete
+2026-11-10T04:49:10.838Z [DEBUG] Error log sink initialized
+2026-11-10T04:49:10.839Z [ERROR] Failed to save config with lock: Error: ENOENT: no such file or directory, lstat '/run/native/claude/.claude.json'
+2026-11-10T04:49:10.840Z [DEBUG] Setting permissions for new file: 600
+2026-11-10T04:49:10.840Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.5d2649afdff2
+2026-11-10T04:49:10.841Z [DEBUG] Temp file written successfully, size: 84 bytes
+2026-11-10T04:49:10.841Z [DEBUG] Created /run/native/claude/.claude.json
+2026-11-10T04:49:10.843Z [DEBUG] Preserving file permissions: 100600
+2026-11-10T04:49:10.843Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.0a957cf48c7e
+2026-11-10T04:49:10.843Z [DEBUG] Applied original permissions to temp file
+2026-11-10T04:49:10.843Z [DEBUG] Temp file written successfully, size: 167 bytes
+2026-11-10T04:49:10.843Z [DEBUG] Renaming /run/native/claude/.claude.json.tmp.1.0a957cf48c7e to /run/native/claude/.claude.json
+2026-11-10T04:49:10.843Z [DEBUG] File /run/native/claude/.claude.json written atomically
+2026-11-10T04:49:10.844Z [DEBUG] Preserving file permissions: 100600
+2026-11-10T04:49:10.844Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.375b976ce995
+2026-11-10T04:49:10.844Z [DEBUG] Applied original permissions to temp file
+2026-11-10T04:49:10.845Z [DEBUG] Temp file written successfully, size: 203 bytes
+2026-11-10T04:49:10.845Z [DEBUG] Renaming /run/native/claude/.claude.json.tmp.1.375b976ce995 to /run/native/claude/.claude.json
+2026-11-10T04:49:10.845Z [DEBUG] File /run/native/claude/.claude.json written atomically
+2026-11-10T04:49:10.846Z [DEBUG] Preserving file permissions: 100600
+2026-11-10T04:49:10.846Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.289db5c9af99
+2026-11-10T04:49:10.846Z [DEBUG] Applied original permissions to temp file
+2026-11-10T04:49:10.847Z [DEBUG] Temp file written successfully, size: 242 bytes
+2026-11-10T04:49:10.847Z [DEBUG] Renaming /run/native/claude/.claude.json.tmp.1.289db5c9af99 to /run/native/claude/.claude.json
+2026-11-10T04:49:10.847Z [DEBUG] File /run/native/claude/.claude.json written atomically
+2026-11-10T04:49:10.848Z [DEBUG] Preserving file permissions: 100600
+2026-11-10T04:49:10.848Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.620594dc3e6d
+2026-11-10T04:49:10.848Z [DEBUG] Applied original permissions to temp file
+2026-11-10T04:49:10.848Z [DEBUG] Temp file written successfully, size: 269 bytes
+2026-11-10T04:49:10.848Z [DEBUG] Renaming /run/native/claude/.claude.json.tmp.1.620594dc3e6d to /run/native/claude/.claude.json
+2026-11-10T04:49:10.849Z [DEBUG] File /run/native/claude/.claude.json written atomically
+2026-11-10T04:49:10.849Z [DEBUG] Preserving file permissions: 100600
+2026-11-10T04:49:10.849Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.fd7ec406cc49
+2026-11-10T04:49:10.849Z [DEBUG] Applied original permissions to temp file
+2026-11-10T04:49:10.850Z [DEBUG] Temp file written successfully, size: 317 bytes
+2026-11-10T04:49:10.850Z [DEBUG] Renaming /run/native/claude/.claude.json.tmp.1.fd7ec406cc49 to /run/native/claude/.claude.json
+2026-11-10T04:49:10.850Z [DEBUG] File /run/native/claude/.claude.json written atomically
+2026-11-10T04:49:10.850Z [DEBUG] Preserving file permissions: 100600
+2026-11-10T04:49:10.850Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.76ae326a4c3b
+2026-11-10T04:49:10.850Z [DEBUG] Applied original permissions to temp file
+2026-11-10T04:49:10.851Z [DEBUG] Temp file written successfully, size: 343 bytes
+2026-11-10T04:49:10.851Z [DEBUG] Renaming /run/native/claude/.claude.json.tmp.1.76ae326a4c3b to /run/native/claude/.claude.json
+2026-11-10T04:49:10.851Z [DEBUG] File /run/native/claude/.claude.json written atomically
+2026-11-10T04:49:10.859Z [DEBUG] [Claude in Chrome] Disabled: OAuth token has no scope accepted by /api/oauth/validate (needs user:profile, user:office, or user:ccr_inference; env-var and setup-token sessions default to user:inference only)
+2026-11-10T04:49:10.864Z [DEBUG] [ToolSearch:optimistic] mode=tst, ENABLE_TOOL_SEARCH=undefined, result=true
+2026-11-10T04:49:10.865Z [DEBUG] [claudeai-mcp] Disabled: API-key auth precedence active
+2026-11-10T04:49:10.865Z [DEBUG] [STARTUP] Loading MCP configs...
+2026-11-10T04:49:10.867Z [DEBUG] [STARTUP] Running setup()...
+2026-11-10T04:49:10.870Z [DEBUG] Loading skills from: managed=/etc/claude-code/.claude/skills, user=/run/native/claude/skills, project=[]
+2026-11-10T04:49:10.870Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/agents: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/agents'
+2026-11-10T04:49:10.870Z [DEBUG] Failed to stat directory /run/native/claude/agents: ENOENT: no such file or directory, stat '/run/native/claude/agents'
+2026-11-10T04:49:10.870Z [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object
+2026-11-10T04:49:10.870Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/commands: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/commands'
+2026-11-10T04:49:10.870Z [DEBUG] Failed to stat directory /run/native/claude/commands: ENOENT: no such file or directory, stat '/run/native/claude/commands'
+2026-11-10T04:49:10.871Z [DEBUG] Loaded 0 unique skills (0 unconditional, 0 conditional, managed: 0, user: 0, project: 0, additional: 0, legacy commands: 0)
+2026-11-10T04:49:10.871Z [DEBUG] Found 3 plugins (3 enabled, 0 disabled)
+2026-11-10T04:49:10.872Z [DEBUG] getPluginSkills: Processing 3 enabled plugins
+2026-11-10T04:49:10.872Z [DEBUG] Checking plugin cc-plugin-agents-md: skillsPath=none, skillsPaths=0 paths
+2026-11-10T04:49:10.872Z [DEBUG] Checking plugin cc-plugin-privacy: skillsPath=none, skillsPaths=0 paths
+2026-11-10T04:49:10.872Z [DEBUG] Checking plugin cc-plugin-plugin-authoring: skillsPath=none, skillsPaths=0 paths
+2026-11-10T04:49:10.872Z [DEBUG] Total plugin workflows loaded: 0
+2026-11-10T04:49:10.872Z [DEBUG] Total plugin commands loaded: 0
+2026-11-10T04:49:10.872Z [DEBUG] Total plugin skills loaded: 0 (0 duplicate/user-owned entries skipped)
+2026-11-10T04:49:10.872Z [DEBUG] Total plugin agents loaded: 0
+2026-11-10T04:49:10.874Z [INFO] [uds-messaging] Listening: /tmp/cc-socks/1.sock
+2026-11-10T04:49:10.875Z [DEBUG] [uds-messaging] Inject messages (auth line optional here): { echo '{"type":"auth","token":"[REDACTED]"$CLAUDE_CODE_MESSAGING_TOKEN"'"}'; echo '{"type":"user","message":{"role":"user","content":"hello"}}'; } | socat - UNIX-CONNECT:/tmp/cc-socks/1.sock
+2026-11-10T04:49:10.878Z [DEBUG] [uds-messaging] Connect when the data is ready (e.g. out=$(cmd); printf '%s\n' "$out" | nc -N -U "$CLAUDE_CODE_MESSAGING_SOCKET" — or the socat form above): a connection that sends no complete line within 30000 ms is closed
+2026-11-10T04:49:10.879Z [DEBUG] Error log sink initialized
+2026-11-10T04:49:10.880Z [DEBUG] cc-plugin-sec-default@builtin not seated: no managed settings and not a Team or Enterprise organization (none)
+2026-11-10T04:49:10.881Z [DEBUG] Wrote per-PID lock for 2.1.321 (PID 1)
+2026-11-10T04:49:10.882Z [DEBUG] Acquired PID lock for 2.1.321 (PID 1)
+2026-11-10T04:49:10.882Z [DEBUG] Acquired PID lock on running version: /home/agent/.local/share/claude/versions/2.1.321
+2026-11-10T04:49:10.882Z [DEBUG] [STARTUP] setup() completed in 15ms
+2026-11-10T04:49:10.882Z [DEBUG] Cleared mTLS configuration cache
+2026-11-10T04:49:10.882Z [DEBUG] Cleared proxy agent cache
+2026-11-10T04:49:10.883Z [DEBUG] [STARTUP] Loading commands and agents...
+2026-11-10T04:49:10.886Z [DEBUG] getSkills returning: 0 skill dir commands, 0 plugin skills, 30 bundled skills, 1 builtin plugin skills
+2026-11-10T04:49:10.890Z [DEBUG] [STARTUP] Commands and agents loaded in 7ms
+2026-11-10T04:49:10.891Z [DEBUG] [LSP MANAGER] initializeLspServerManager() called
+2026-11-10T04:49:10.891Z [DEBUG] [LSP MANAGER] Created manager instance, state=pending
+2026-11-10T04:49:10.891Z [DEBUG] [LSP MANAGER] Starting async initialization (generation 1)
+2026-11-10T04:49:10.891Z [DEBUG] Starting background startup prefetches
+2026-11-10T04:49:10.891Z [DEBUG] [Bootstrap] Skipped: Nonessential traffic disabled
+2026-11-10T04:49:10.891Z [DEBUG] [STARTUP] MCP configs resolved in 7ms (awaited at +26ms)
+2026-11-10T04:49:10.892Z [DEBUG] Artifacts MCP server not added: artifact_tool_off (login)
+2026-11-10T04:49:10.893Z [DEBUG] Cleared mTLS configuration cache
+2026-11-10T04:49:10.893Z [DEBUG] Cleared proxy agent cache
+2026-11-10T04:49:10.893Z [DEBUG] Total LSP servers loaded: 0
+2026-11-10T04:49:10.893Z [DEBUG] [LSP SERVER MANAGER] getAllLspServers returned 0 server(s)
+2026-11-10T04:49:10.893Z [DEBUG] LSP manager initialized with 0 servers
+2026-11-10T04:49:10.893Z [DEBUG] Initialized versioned plugins system with 0 plugins
+2026-11-10T04:49:10.893Z [DEBUG] LSP server manager initialized successfully
+2026-11-10T04:49:10.893Z [DEBUG] LSP notification handlers registered successfully for all 0 server(s)
+2026-11-10T04:49:10.894Z [DEBUG] plugin cc-plugin-agents-md: no pluginConfigs["agents-md@builtin" or "cc-plugin-agents-md@builtin"].options in user, --settings or managed settings (project settings are not read); every option is its default
+2026-11-10T04:49:10.894Z [DEBUG] hooks native host made (for the plugins the binary carries)
+2026-11-10T04:49:10.895Z [DEBUG] hooks module cc-plugin-agents-md@builtin loaded (native, environment 1, tier builtin); events: session.start,prompt.context,command.run,session.compact,prompt.submit,turn.start,turn.complete,agent.spawn,tool.call,prompt.mention
+2026-11-10T04:49:10.895Z [DEBUG] hooks module cc-plugin-plugin-authoring@builtin loaded (native, environment 2, tier builtin); events: skill.prompt,tool.check,tool.call
+2026-11-10T04:49:10.896Z [DEBUG] hooks module cc-plugin-privacy@builtin loaded (native, environment 3, tier builtin); events: tool.check
+2026-11-10T04:49:10.896Z [DEBUG] engine.create: no plugin-provided interfaces; $ built for cc-plugin-agents-md,cc-plugin-plugin-authoring,cc-plugin-privacy
+2026-11-10T04:49:10.896Z [DEBUG] plugin.register: cc-plugin-agents-md (builtin, cc-plugin-agents-md@builtin), judged by core alone: admitted
+2026-11-10T04:49:10.896Z [DEBUG] plugin.register: cc-plugin-plugin-authoring (builtin, cc-plugin-plugin-authoring@builtin), judged by core alone: admitted
+2026-11-10T04:49:10.896Z [DEBUG] plugin.register: cc-plugin-privacy (builtin, cc-plugin-privacy@builtin), judged by core alone: admitted
+2026-11-10T04:49:10.897Z [DEBUG] Registered 0 hooks from 3 plugins
+2026-11-10T04:49:10.898Z [DEBUG] settings.read: the engine's merge was raised (the loaded plugins changed) in 1.1 ms; 0 keys answered otherwise than the files.
+2026-11-10T04:49:10.898Z [DEBUG] settings.read: the engine's merge is not raised again (the loaded plugins changed): neither the loaded plugins nor the settings changed.
+2026-11-10T04:49:10.899Z [DEBUG] [uds-messaging] Shutting down
+2026-11-10T04:49:10.900Z [DEBUG] LSP server manager shut down successfully
+2026-11-10T04:49:10.900Z [DEBUG] memory index backfill: ENOENT: no such file or directory, scandir '/run/native/claude/projects/-work/memory/'
+2026-11-10T04:49:10.904Z [DEBUG] $.session (cc-plugin-agents-md): no session bound; id, cwd and model answered from the process
+2026-11-10T04:49:10.907Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md found 0 of 1 directories
+2026-11-10T04:49:10.907Z [DEBUG] [sessionRegistry] sweep declined by isRegistrySweepPermitted() — dead records are left in place (neither counted nor deleted)
+2026-11-10T04:49:10.907Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): AGENTS.md, .claude/AGENTS.md found 0 of 1 directories
+2026-11-10T04:49:10.908Z [DEBUG] hooks module cc-plugin-agents-md@builtin prompt.context settled in 4.3ms (native link, next() included)
+2026-11-10T04:49:10.908Z [DEBUG] Preserving file permissions: 100600
+2026-11-10T04:49:10.908Z [DEBUG] Writing to temp file: /run/native/claude/.claude.json.tmp.1.91b7e845f6ff
+2026-11-10T04:49:10.909Z [DEBUG] Applied original permissions to temp file
+2026-11-10T04:49:10.909Z [DEBUG] Temp file written successfully, size: 423 bytes
+2026-11-10T04:49:10.909Z [DEBUG] Renaming /run/native/claude/.claude.json.tmp.1.91b7e845f6ff to /run/native/claude/.claude.json
+2026-11-10T04:49:10.909Z [DEBUG] File /run/native/claude/.claude.json written atomically
+2026-11-10T04:49:10.910Z [DEBUG] Released PID lock for 2.1.321

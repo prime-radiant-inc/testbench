@@ -1,0 +1,5 @@
+Marketplace `superpowers-dev`
+/run/native/codex/plugin-snapshot/.agents/plugins/marketplace.json
+
+PLUGIN                       STATUS              VERSION  SOURCE
+superpowers@superpowers-dev  installed, enabled  7.0.2    /run/native/codex/plugin-snapshot

@@ -1,0 +1,54 @@
+[providers.stub]
+upstream = "http://127.0.0.1:9999"
+key_env = "OPENAI_API_KEY"
+wire_format = "openai-responses"
+
+[providers.anthropic]
+upstream = "https://api.anthropic.com"
+key_env = "ANTHROPIC_API_KEY"
+wire_format = "anthropic-messages"
+
+[providers.openai]
+upstream = "https://api.openai.com"
+key_env = "OPENAI_API_KEY"
+wire_format = "openai-responses"
+
+[providers.openai-chat]
+upstream = "https://api.openai.com/v1"
+key_env = "OPENAI_API_KEY"
+wire_format = "openai-chat"
+
+[providers.gemini]
+upstream = "https://generativelanguage.googleapis.com"
+key_env = "GEMINI_API_KEY"
+wire_format = "google-gemini"
+
+[providers.kimi]
+upstream = "https://api.kimi.com/coding/v1"
+key_env = "KIMI_MODEL_API_KEY"
+wire_format = "openai-chat"
+
+[providers.kimi-anthropic]
+upstream = "https://api.kimi.com/coding"
+key_env = "KIMI_MODEL_API_KEY"
+wire_format = "anthropic-messages"
+
+[providers.moonshot]
+upstream = "https://api.moonshot.ai/v1"
+key_env = "KIMI_MODEL_API_KEY"
+wire_format = "openai-chat"
+
+[providers.zai]
+upstream = "https://api.z.ai/api/paas/v4"
+key_env = "ZHIPU_API_KEY"
+wire_format = "openai-chat"
+
+[providers.deepseek]
+upstream = "https://api.deepseek.com/v1"
+key_env = "DEEPSEEK_API_KEY"
+wire_format = "openai-chat"
+
+[providers.openrouter]
+upstream = "https://openrouter.ai/api/v1"
+key_env = "OPENROUTER_API_KEY"
+wire_format = "openai-chat"

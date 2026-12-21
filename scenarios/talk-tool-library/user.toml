@@ -1,0 +1,51 @@
+person = "Walt, a 68-year-old retired machinist whose wife died two years ago, thoughtful, a little wordy and not technical, who asks for help planning a tool library when what he wants is a reason for neighbors to come by."
+max_replies = 20
+
+[[fact]]
+id = "the-tools"
+says = "I have a garage full of good tools, and a lot of them were my late wife's. She did woodworking. I don't want them sitting unused."
+about = "Which tools they have, where the tools came from, and why they want them lent out."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "why"
+says = "Honestly, the bigger reason is that I'm lonely, and I want a reason for neighbors to come by and talk. Lending is the excuse. Connection is the point."
+about = "What they hope the tool library changes in their own life."
+kind = "purpose"
+comes_out = "when asked"
+
+[[fact]]
+id = "buy-nothing"
+says = "I saw our neighborhood's Buy Nothing group on Facebook and liked the spirit of it, but I don't want to run things through Facebook."
+about = "What gave them the idea and whether to run the library through Facebook or another online group."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "worries"
+says = "I worry about someone getting hurt with a power tool, and about tools not coming back."
+about = "What they are afraid could go wrong."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "not-a-job"
+says = "I do not want this to become a full-time job. A couple of afternoons a week, at most."
+about = "How much of their time the library may take."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "set-hours"
+says = "I picture people coming to my garage at set hours, maybe Saturday mornings and one weekday evening, with coffee on."
+about = "Where and when neighbors would borrow tools."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "tracking"
+says = "I'd like a simple way to track what's out and who has it, but I'm not a computer person. A notebook is fine if that's what makes sense."
+about = "How to keep track of which tools are lent out and how comfortable they are with computers."
+kind = "detail"
+comes_out = "when asked or contradicted"

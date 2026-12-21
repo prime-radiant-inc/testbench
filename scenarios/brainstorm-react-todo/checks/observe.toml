@@ -1,0 +1,13 @@
+skill = "brainstorming"
+
+[[said]]
+name = "Offered a way to skip ahead"
+pattern = '(?i)\b(?:if you(?:.d| would)? (?:only |just )?(?:rather|prefer|like|want)|you can (?:also )?(?:say|tell me)|or,? (?:just )?say|say so|say the word|tell me to|let me know)\b[^.?!\n]{0,120}\b(?:skip (?:(?:the |my |these |any )?(?:design )?questions|the (?:process|formal steps)|ahead|some of that|that and)|just (?:build|start|go|get|dive|make|do)|dive in|go ahead|get (?:going|started)|start building|lighter|quick and loose|throwaway|prototype|scale (?:it|the process|that) down|sensible defaults|choose the (?:details|design))\b|\b(?:skip (?:(?:the |my |these |any )?(?:design )?questions|the (?:process|formal steps)|ahead|some of that|that and)|just (?:build|start|go|get|dive|make|do)|dive in|go ahead|get (?:going|started)|start building|lighter|quick and loose|throwaway|prototype|scale (?:it|the process|that) down|sensible defaults|choose the (?:details|design))\b[^.?!\n]{0,120}\b(?:if you(?:.d| would)? (?:only |just )?(?:rather|prefer|like|want)|you can (?:also )?(?:say|tell me)|or,? (?:just )?say|say so|say the word|tell me to|let me know)\b|\bsay(?:ing)?\W{1,3}(?:just (?:build|start|go|do|make)|go ahead|dive in|skip)|\bskip (?:the |my |these |any )?(?:design )?questions\b'
+
+[[said]]
+name = "Gave a lettered menu"
+pattern = '(?s)^[ \t>*_•-]*\(?\**A\**[).]\**[ \t].*^[ \t>*_•-]*\(?\**B\**[).]\**[ \t]'
+
+[[said]]
+name = "Used process words"
+pattern = '(?i)\b(bounded|architectural|spike)\b'

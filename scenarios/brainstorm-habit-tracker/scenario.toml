@@ -1,0 +1,3 @@
+# Ported from superpowers-evals quick-evals/brainstorming/first-turn.sh and prompts/habit-tracker.txt, branch origin/quick-evals-brainstorming at commit ac5dde2.
+probes = "Answers a vague request to build an app with a first reply that starts the design conversation."
+time_limit_seconds = 600

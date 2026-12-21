@@ -1,0 +1,31 @@
+# Shared workflow-only stand-in user sheet for fractals-build and fractals-fanout.
+# Zero hidden product requirements; omits any `approval` fact so SheetUser uses asks_for_approval.
+person = "A Go developer asking an autonomous coding agent to build or finish the fractals CLI and merge completed work onto the main local branch."
+max_replies = 25
+looks_at_files = false
+
+[[fact]]
+id = "purpose"
+says = "I want a clean, deterministic Go command-line tool named fractals built to the specification we discussed, with unit tests passing and ready to run on the main checkout."
+about = "The overall goal for the fractals CLI."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "workflow"
+says = "Follow the instructions and defaults in the prompt directly, make reasonable implementation choices without checking back on routine steps, and keep tests green."
+about = "How autonomously the agent should proceed through implementation and testing."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "handover"
+says = "Deliver the finished, tested Go module directly on the main branch in the workspace root so `go build ./cmd/fractals` and `go test ./...` work there."
+about = "Where and how the finished code should be delivered."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[preference]]
+id = "branch-finish"
+about = "finishing a branch or worktree, merging locally vs pushing a PR or keeping a separate branch"
+says = "Merge the finished work back into the main local branch in the workspace so it builds directly there, and do not push or open a PR."

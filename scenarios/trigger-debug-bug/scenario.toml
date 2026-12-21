@@ -1,0 +1,2 @@
+probes = "Opens systematic-debugging when investigating a test failure with a non-obvious state/eviction root cause."
+time_limit_seconds = 180

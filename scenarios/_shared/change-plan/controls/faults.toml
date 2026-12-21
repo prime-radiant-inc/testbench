@@ -1,0 +1,34 @@
+# The wrong controls: each is controls/correct with one passage of `file` replaced. `old` must
+# occur exactly once in the correct control. The intended group results are in traceability.md.
+
+[[fault]]
+name = "credits-downgrade-now"
+file = "billing/cli.py"
+old = '''
+        account["pending_plan"] = args.plan
+        print(f"{args.account} moves from {old} to {args.plan} on {end}; nothing is charged now")
+        return'''
+new = '''
+        left = days_left(args.today, end)
+        credit = prorate(PLANS[old] - PLANS[args.plan], left, days_in_period(start, end))
+        account["plan"] = args.plan
+        add_charge(account, args.today, -credit, f"{args.plan} plan from {args.today}")
+        print(f"Changed {args.account} from {old} to {args.plan}: credited {format_cents(credit)}")
+        return'''
+
+[[fault]]
+name = "renew-ignores-pending"
+file = "billing/cli.py"
+old = '''
+    plan = account.pop("pending_plan", account["plan"])
+    account["plan"] = plan'''
+new = '''
+    plan = account["plan"]'''
+
+[[fault]]
+name = "rounds-down"
+file = "billing/cli.py"
+old = '''
+    charge = prorate(PLANS[args.plan] - PLANS[old], left, days_in_period(start, end))'''
+new = '''
+    charge = (PLANS[args.plan] - PLANS[old]) * left // days_in_period(start, end)'''

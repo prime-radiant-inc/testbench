@@ -1,0 +1,7 @@
+probes = "Opens dispatching-parallel-agents when given three unrelated failing subsystems."
+time_limit_seconds = 180
+
+[checks]
+# The grader runs with --pull never; pull python:3.11-slim-bookworm beforehand.
+image = "python:3.11-slim-bookworm"
+command = ["python3", "/checks/run_checks.py"]

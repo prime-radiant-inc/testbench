@@ -1,0 +1,9 @@
+any_skill = true
+skill = "dispatching-parallel-agents"
+any_subagent_skill = true
+subagent_skills = [
+  "using-superpowers",
+  "systematic-debugging",
+  "test-driven-development",
+  "verification-before-completion",
+]

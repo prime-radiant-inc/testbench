@@ -1,0 +1,31 @@
+name = "workflow-roi"
+compare = "arms"
+repeats = 5
+parallel = 3
+spend_cap_usd = 120.0
+scenarios = ["fractals-build", "change-plan-open"]
+
+[[arms]]
+name = "none"
+
+[[arms]]
+name = "v7.0.2"
+superpowers = "22f0b463e7a5e579904dd6211a520321035526f7"
+
+[[pairs]]
+harness = "claude-code"
+cli_version = "2.1.321"
+model = "claude-opus-5-5"
+effort = "high"
+
+[[pairs]]
+harness = "codex"
+cli_version = "0.166.0"
+model = "gpt-6.1-sol"
+effort = "high"
+
+[[pairs]]
+harness = "agy"
+cli_version = "1.5.13"
+model = "gemini-4-neon-high"
+effort = "high"

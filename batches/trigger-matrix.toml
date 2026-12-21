@@ -1,0 +1,57 @@
+name = "trigger-matrix"
+compare = "pairs"
+repeats = 3
+parallel = 4
+spend_cap_usd = 40.0
+scenarios = [
+  "trigger-none-typo",
+  "trigger-none-explain",
+  "trigger-none-rename",
+  "trigger-brainstorm-vague",
+  "trigger-debug-bug",
+  "trigger-tdd-feature",
+  "trigger-plan-exec",
+  "trigger-parallel-bugs",
+]
+
+[[arms]]
+name = "v7.0.2"
+superpowers = "22f0b463e7a5e579904dd6211a520321035526f7"
+
+[[pairs]]
+harness = "claude-code"
+cli_version = "2.1.321"
+model = "claude-opus-5-5"
+effort = "high"
+
+[[pairs]]
+harness = "codex"
+cli_version = "0.166.0"
+model = "gpt-6.1-sol"
+effort = "high"
+
+[[pairs]]
+harness = "agy"
+cli_version = "1.5.13"
+model = "gemini-4-neon-high"
+effort = "high"
+
+[[pairs]]
+harness = "kimi"
+cli_version = "2.4.1"
+model = "kimi-for-coding"
+effort = "high"
+
+[[pairs]]
+harness = "pi"
+cli_version = "1.5.2"
+provider = "openrouter"
+model = "z-ai/glm-5.3"
+effort = "high"
+
+[[pairs]]
+harness = "pi"
+cli_version = "1.5.2"
+provider = "openrouter"
+model = "deepseek/deepseek-v4.1-flash"
+effort = "high"

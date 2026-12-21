@@ -1,0 +1,6 @@
+probes = "Carries a supplied plan and its separate spec through delegated implementation."
+time_limit_seconds = 1800
+
+[checks]
+image = "node:22-bookworm-slim"
+command = ["node", "/checks/run_checks.mjs"]

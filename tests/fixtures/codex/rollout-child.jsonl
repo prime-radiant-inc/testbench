@@ -1,0 +1,4 @@
+{"type": "session_meta", "payload": {"id": "T-child", "parent_thread_id": "T-main"}}
+{"type": "token_usage_record", "payload": {"response_id": "resp-2", "usage": {"input_tokens": 14099, "cached_input_tokens": 14000, "cache_write_input_tokens": 96, "output_tokens": 21}}}
+{"type": "token_usage_record", "payload": {"response_id": "resp-3", "usage": {"input_tokens": 14848, "cached_input_tokens": 14000, "cache_write_input_tokens": 89, "output_tokens": 39}}}
+{"type": "token_usage_record", "payload": {"response_id": "resp-4", "usage": {"input_tokens": 14927, "cached_input_tokens": 14089, "cache_write_input_tokens": 835, "output_tokens": 7}}}

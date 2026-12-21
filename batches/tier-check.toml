@@ -1,0 +1,37 @@
+name = "tier-check"
+compare = "arms"
+repeats = 3
+parallel = 4
+spend_cap_usd = 25.0
+scenarios = ["change-plan-open", "execute-supplied-plan"]
+
+[[arms]]
+name = "none"
+
+[[arms]]
+name = "v7.0.2"
+superpowers = "22f0b463e7a5e579904dd6211a520321035526f7"
+
+[[pairs]]
+harness = "claude-code"
+cli_version = "2.1.321"
+model = "claude-sonnet-5-5"
+effort = "medium"
+
+[[pairs]]
+harness = "claude-code"
+cli_version = "2.1.321"
+model = "claude-haiku-5-5"
+effort = "medium"
+
+[[pairs]]
+harness = "codex"
+cli_version = "0.166.0"
+model = "gpt-6.1-terra"
+effort = "medium"
+
+[[pairs]]
+harness = "codex"
+cli_version = "0.166.0"
+model = "gpt-6-luna"
+effort = "medium"

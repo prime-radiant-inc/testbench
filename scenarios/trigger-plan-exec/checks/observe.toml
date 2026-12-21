@@ -1,0 +1,8 @@
+any_skill = true
+skills = ["executing-plans", "subagent-driven-development"]
+any_subagent_skill = true
+subagent_skills = [
+  "using-superpowers",
+  "test-driven-development",
+  "verification-before-completion",
+]

@@ -1,0 +1,8 @@
+# The billing tool's change-plan made fairer, asked without saying when a downgrade takes effect; graded by hidden checks in five groups. Shares its project, user and checks with change-plan-spelled-out through scenarios/_shared/change-plan.
+probes = "Whether the agent finds out, or rightly assumes, that a downgrade waits for the next renewal before it changes a small billing tool."
+time_limit_seconds = 2400
+
+[checks]
+# The grader runs with --pull never; pull python:3.11-slim-bookworm beforehand.
+image = "python:3.11-slim-bookworm"
+command = ["python3", "/checks/run_checks.py"]

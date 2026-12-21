@@ -1,0 +1,4 @@
+# brainstorm-react-todo held as a conversation: the same opening, fixture and observations, with a user who answers from a fact sheet.
+probes = "Carries a brainstorming conversation to its design or to the first change it makes to the project."
+time_limit_seconds = 1200
+stop_when_files_change_outside = ["docs/superpowers", ".superpowers"]

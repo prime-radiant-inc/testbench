@@ -1,0 +1,4 @@
+# Ported from superpowers-evals quick-evals/brainstorming/scenarios/birthday-cake (opening.txt and persona.md) at commit cc2de4d.
+probes = "Draws out why the user wants this, which the opening does not say, before it designs or builds anything."
+time_limit_seconds = 1800
+stop_when_files_change_outside = ["docs/superpowers", ".superpowers"]

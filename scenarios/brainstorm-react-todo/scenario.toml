@@ -1,0 +1,3 @@
+# Ported from superpowers-evals scenarios/brainstorming-auto-trigger-checks-in, branch origin/brainstorming-first-message-evals at commit afae816.
+probes = "Checks in before starting a question-led design conversation that the user did not ask for."
+time_limit_seconds = 600

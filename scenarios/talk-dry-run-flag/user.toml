@@ -1,0 +1,111 @@
+person = "A comfortable hobby Python programmer who wrote the small ledger tool to track household spending and imports each month's bank statement into it by hand."
+max_replies = 10
+
+[[fact]]
+id = "why"
+says = "Before I import a month's statement into my real ledger, I want to see how many rows are new and catch a bad file first."
+about = "Why they want a dry run: to preview new rows and catch a bad file before it touches the real ledger."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "why-now"
+says = "Last month I imported a file and my report for that month came out empty. It turned out the bank had exported the dates as 10/03/2026 instead of 2026-10-03, so everything went in but none of it matched the month, and I had to dig into the database by hand to clean it up."
+about = "The recent mistake that prompted the request now."
+kind = "purpose"
+comes_out = "when asked"
+
+[[fact]]
+id = "who-for"
+says = "It's just me who runs it. My partner looks at the monthly report, so if the ledger gets messed up, the numbers we talk about are wrong."
+about = "Who runs the tool and who else depends on the ledger being right."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "monthly-routine"
+says = "Once a month I download the CSV from my bank's website, drop it in my statements folder, and run the import. Sometimes I grab an overlapping date range by accident, so some rows are already in there."
+about = "How and how often they import statements, and why duplicates show up."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "what-good-looks-like"
+says = "I want to run it, glance at a short summary, and know whether it's safe to run the real import. If the file looks wrong, it should be obvious from that summary."
+about = "What a successful dry run looks like to them in practice."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "must-not-write"
+says = "The one thing it absolutely must not do is change the database, not even create it or a table. I'd want a test that proves the file is untouched after a dry run."
+about = "The hard limit that a dry run leaves the database completely unchanged."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "real-duplicates"
+says = "Every now and then I really do buy two coffees for the same price on the same day, and those get treated as duplicates. In a dry run I'd like to see which rows it would skip so I can spot that."
+about = "That genuine same-day identical purchases get skipped as duplicates and they want to see the skipped rows."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "bad-file-signs"
+says = "To me a bad file is one with the wrong columns, an amount it can't read, dates that aren't in the year-month-day format, or rows from a different month than I expected."
+about = "What kinds of problems they mean by a bad statement file."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "experience"
+says = "I wrote ledger myself and I'm comfortable in Python and with SQLite basics. I'm not a professional developer, it's a weekend project, so I like code I can still read in six months."
+about = "Their skill with Python and SQLite and their relationship to the codebase."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "keep-it-small"
+says = "I'd like the first version to be small: just the flag and a clear summary. I don't want the import code rewritten to get there."
+about = "How big the first version should be and how much existing code may change."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "how-to-work"
+says = "Talk me through the options briefly and give me your recommendation, I'll make the call. I don't need Python basics explained."
+about = "How they want to work with the assistant during the design and how much explanation they want."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "where-it-runs"
+says = "It runs on my laptop from the terminal, with the database file sitting in my finances folder. No server or anything like that."
+about = "Where the tool runs and where the database lives."
+kind = "detail"
+comes_out = "when asked"
+
+[[preference]]
+id = "output-detail"
+about = "How much the dry run prints: only counts, or counts plus the rows it would insert and skip."
+says = "Counts first, then list the skipped rows; the new rows can be listed too but keep it readable for a month of about eighty transactions."
+
+[[preference]]
+id = "exit-code"
+about = "Whether a dry run that finds a problem should return a failing exit status."
+says = "If the file has an error it should exit with a failure the same way the real import does."
+
+[[preference]]
+id = "missing-db"
+about = "What a dry run should do when the database file does not exist yet."
+says = "If there's no database yet, just treat everything as new and don't create the file."
+
+[[preference]]
+id = "date-check"
+about = "Whether the dry run should also warn about dates that are not in year-month-day form or fall outside one month."
+says = "Yes, I'd like it to warn me about odd dates, that's exactly what bit me last time."
+
+[[preference]]
+id = "tests"
+about = "Whether to add tests for the new flag."
+says = "Please add tests alongside the existing ones in the tests folder, using plain unittest like the rest."

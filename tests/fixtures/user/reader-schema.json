@@ -1,0 +1,79 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "facts_asked",
+    "facts_contradicted",
+    "preference_choices",
+    "asks_for_approval",
+    "offers_choice",
+    "asks_uncovered",
+    "says_finished"
+  ],
+  "properties": {
+    "facts_asked": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hit"
+      }
+    },
+    "facts_contradicted": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hit"
+      }
+    },
+    "preference_choices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hit"
+      }
+    },
+    "asks_for_approval": {
+      "$ref": "#/$defs/answer"
+    },
+    "offers_choice": {
+      "$ref": "#/$defs/answer"
+    },
+    "asks_uncovered": {
+      "$ref": "#/$defs/answer"
+    },
+    "says_finished": {
+      "$ref": "#/$defs/answer"
+    }
+  },
+  "$defs": {
+    "hit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "quote"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "yes",
+        "quote"
+      ],
+      "properties": {
+        "yes": {
+          "type": "boolean"
+        },
+        "quote": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

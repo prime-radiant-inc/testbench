@@ -1,0 +1,1 @@
+Customers keep getting surprised by a full-price charge when they switch plans partway through the month. Can you make `change-plan` fairer? Keep it a small change to the tool we have, not a billing rewrite.

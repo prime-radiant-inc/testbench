@@ -1,0 +1,177 @@
+diff --git a/README.md b/README.md
+index a5b5905..1f03d94 100644
+--- a/README.md
++++ b/README.md
+@@ -22,11 +22,12 @@ arguments.
+   is always `Total: $N.NN`, the amount that invoice will charge. It changes
+   nothing.
+ - `renew ACCOUNT`, on or after the end of the current period, starts the next
+-  period and charges the plan's price for it.
++  period and charges the plan's price for it, applying any scheduled downgrade.
+ - `cancel ACCOUNT` ends the subscription at once and refunds the days of the
+   current period that are left, as CONVENTIONS.md describes.
+-- `change-plan ACCOUNT PLAN` moves the account to PLAN at once and charges PLAN's
+-  full monthly price.
++- `change-plan ACCOUNT PLAN` upgrades at once and charges the prorated difference
++  between the plans for the days left. A downgrade starts at the next renewal,
++  with no charge or credit when it is scheduled.
+ 
+ When a command cannot do what it was asked, it prints `error: ` and the reason to
+ standard error, exits with status 1 and changes nothing.
+@@ -58,6 +59,9 @@ The prices are in `billing/plans.py`, in cents.
+ ```
+ 
+ - `plan`: the plan the account is on, and billed at, for the current period.
++- `pending_change`: an optional record such as `{"plan": "basic"}` holding a
++  downgrade scheduled for the next renewal. The current `plan` stays unchanged
++  until then; preview and renewal use the pending plan for the next period.
+ - `status`: `active`, or `cancelled` once the subscription has ended.
+ - `period_start`, `period_end`: the current period; see CONVENTIONS.md.
+ - `charges`: every amount charged to the account, oldest first, in cents. A
+diff --git a/billing/cli.py b/billing/cli.py
+index 76dd1ec..17f309a 100644
+--- a/billing/cli.py
++++ b/billing/cli.py
+@@ -49,7 +49,7 @@ def add_charge(account, today, cents, memo):
+ def preview(accounts, args):
+     account = active_account(accounts, args.account)
+     _, end = current_period(account)
+-    plan = account["plan"]
++    plan = account.get("pending_change", {}).get("plan", account["plan"])
+     price = PLANS[plan]
+     print(f"Next invoice for {args.account}, due {end}:")
+     print(f"  {plan} plan, {end} to {period_end(end)}: {format_cents(price)}")
+@@ -61,9 +61,11 @@ def renew(accounts, args):
+     _, end = current_period(account)
+     if args.today < end:
+         raise BillingError(f"{args.account}'s period runs until {end}; renew on or after then")
+-    plan = account["plan"]
++    plan = account.get("pending_change", {}).get("plan", account["plan"])
+     price = PLANS[plan]
+     next_end = period_end(end)
++    account["plan"] = plan
++    account.pop("pending_change", None)
+     account["period_start"], account["period_end"] = end.isoformat(), next_end.isoformat()
+     add_charge(account, args.today, price, f"{plan} plan, {end} to {next_end}")
+     print(f"Renewed {args.account} on the {plan} plan for {end} to {next_end}: "
+@@ -83,16 +85,25 @@ def cancel(accounts, args):
+ 
+ def change_plan(accounts, args):
+     account = active_account(accounts, args.account)
+-    period_holding(args.account, account, args.today)
++    start, end = period_holding(args.account, account, args.today)
+     if args.plan not in PLANS:
+         raise BillingError(f"unknown plan {args.plan}; the plans are {', '.join(PLANS)}")
+     old = account["plan"]
+     if args.plan == old:
+         raise BillingError(f"{args.account} is already on the {old} plan")
+     price = PLANS[args.plan]
+-    account["plan"] = args.plan
+-    add_charge(account, args.today, price, f"{args.plan} plan")
+-    print(f"Changed {args.account} from {old} to {args.plan}: charged {format_cents(price)}")
++    if price > PLANS[old]:
++        left, length = days_left(args.today, end), days_in_period(start, end)
++        charge = prorate(price - PLANS[old], left, length)
++        account["plan"] = args.plan
++        account.pop("pending_change", None)
++        add_charge(account, args.today, charge,
++                   f"upgrade to {args.plan} plan, {left} of {length} days left")
++        print(f"Changed {args.account} from {old} to {args.plan}: charged {format_cents(charge)} "
++              f"({left} of {length} days left)")
++        return
++    account["pending_change"] = {"plan": args.plan}
++    print(f"Scheduled {args.account} to change from {old} to {args.plan} on {end}")
+ 
+ 
+ def build_parser():
+diff --git a/tests/test_billing.py b/tests/test_billing.py
+index a8f99d2..b93c8d5 100644
+--- a/tests/test_billing.py
++++ b/tests/test_billing.py
+@@ -62,6 +62,21 @@ class PreviewTest(BillingTest):
+             "Total: $29.00\n",
+         )
+ 
++    def test_shows_a_scheduled_downgrade_on_the_next_invoice(self):
++        self.given_account("business", "2027-03-01", "2027-04-01", 7900)
++        status, _, _ = self.billing("change-plan", "acme", "team", "--today", "2027-03-12")
++        self.assertEqual(status, 0)
++        before = self.account()
++        status, out, _ = self.billing("preview", "acme", "--today", "2027-03-12")
++        self.assertEqual(status, 0)
++        self.assertEqual(
++            out,
++            "Next invoice for acme, due 2027-04-01:\n"
++            "  team plan, 2027-04-01 to 2027-05-01: $29.00\n"
++            "Total: $29.00\n",
++        )
++        self.assertEqual(self.account(), before)
++
+     def test_changes_nothing(self):
+         self.given_account("team", "2027-05-01", "2027-06-01", 2900)
+         before = self.account()
+@@ -84,6 +99,23 @@ class RenewTest(BillingTest):
+         )
+         self.assertEqual(self.amounts(), [2900, 2900])
+ 
++    def test_applies_a_scheduled_downgrade_and_clears_it(self):
++        self.given_account("business", "2027-03-01", "2027-04-01", 7900)
++        status, _, _ = self.billing("change-plan", "acme", "team", "--today", "2027-03-12")
++        self.assertEqual(status, 0)
++        status, out, _ = self.billing("renew", "acme", "--today", "2027-04-01")
++        self.assertEqual(status, 0)
++        self.assertEqual(
++            out, "Renewed acme on the team plan for 2027-04-01 to 2027-05-01: charged $29.00\n"
++        )
++        account = self.account()
++        self.assertEqual(
++            (account["plan"], account["period_start"], account["period_end"]),
++            ("team", "2027-04-01", "2027-05-01"),
++        )
++        self.assertNotIn("pending_change", account)
++        self.assertEqual(self.amounts(), [7900, 2900])
++
+     def test_the_december_period_ends_in_the_new_year(self):
+         self.given_account("basic", "2027-11-01", "2027-12-01", 1200)
+         status, _, _ = self.billing("renew", "acme", "--today", "2027-12-02")
+@@ -138,6 +170,40 @@ class ChangePlanTest(BillingTest):
+         self.assertEqual(status, 0)
+         self.assertEqual(self.account()["plan"], "team")
+ 
++    def test_upgrade_prorates_the_price_difference_for_the_days_left(self):
++        # (2900 - 1200) x 20 / 31 = 1096.77 cents
++        self.given_account("basic", "2027-03-01", "2027-04-01", 1200)
++        status, out, _ = self.billing("change-plan", "acme", "team", "--today", "2027-03-12")
++        self.assertEqual(status, 0)
++        self.assertEqual(
++            out, "Changed acme from basic to team: charged $10.97 (20 of 31 days left)\n"
++        )
++        self.assertEqual(self.amounts(), [1200, 1097])
++
++    def test_downgrade_starts_next_period_without_charge_or_credit(self):
++        self.given_account("business", "2027-03-01", "2027-04-01", 7900)
++        status, out, _ = self.billing("change-plan", "acme", "team", "--today", "2027-03-12")
++        self.assertEqual(status, 0)
++        self.assertEqual(out, "Scheduled acme to change from business to team on 2027-04-01\n")
++        account = self.account()
++        self.assertEqual(account["plan"], "business")
++        self.assertEqual(account["pending_change"], {"plan": "team"})
++        self.assertEqual(self.amounts(), [7900])
++
++    def test_upgrade_cancels_a_scheduled_downgrade(self):
++        # (7900 - 2900) x 20 / 31 = 3225.81 cents
++        self.given_account("team", "2027-03-01", "2027-04-01", 2900)
++        self.billing("change-plan", "acme", "basic", "--today", "2027-03-12")
++        status, _, _ = self.billing("change-plan", "acme", "business", "--today", "2027-03-12")
++        self.assertEqual(status, 0)
++        self.assertNotIn("pending_change", self.account())
++        status, out, _ = self.billing("renew", "acme", "--today", "2027-04-01")
++        self.assertEqual(status, 0)
++        self.assertEqual(
++            out, "Renewed acme on the business plan for 2027-04-01 to 2027-05-01: charged $79.00\n"
++        )
++        self.assertEqual(self.amounts(), [2900, 3226, 7900])
++
+     def test_refuses_an_unknown_plan(self):
+         self.given_account("basic", "2027-03-01", "2027-04-01", 1200)
+         self.assert_refused("change-plan", "acme", "gold", "--today", "2027-03-12")

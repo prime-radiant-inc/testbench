@@ -1,0 +1,51 @@
+person = "Dana, a parent and hobbyist web developer, comfortable with JavaScript but no expert, who asks for a habit tracker and has never put into words that it is for the two kids' school mornings."
+max_replies = 20
+
+[[fact]]
+id = "why"
+says = "It's for my two kids really, not for me. They're 7 and 10 and our mornings are chaos: teeth, getting dressed, packing bags, feeding the dog."
+about = "Who the habit tracker is for and which part of their day it is meant to fix."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "kitchen-tablet"
+says = "I picture a tablet mounted in the kitchen that shows each kid's morning routine, and the kids tap things off themselves."
+about = "Where the tracker would be used, on what device, and who marks things as done."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "tried-before"
+says = "We tried Habitica and it was way too gamey and complicated. Then a sticker chart, which got abandoned in a week because I was the one who had to keep it up."
+about = "What they have tried before for this and why each attempt did not last."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "no-shaming"
+says = "I don't want anything that shames or punishes the kids for a missed day. No broken-streak guilt. I feel strongly about that."
+about = "What the tracker must never do when a day is missed: streaks, penalties or anything that makes the kids feel bad."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "young-reader"
+says = "My 7-year-old can barely read, so it needs pictures and big buttons he can use without help."
+about = "How well the people using it can read and what that means for how it looks."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "no-accounts"
+says = "No accounts and no cloud. It should just run on the tablet."
+about = "Whether it needs sign-ups, a server or syncing, and where it runs."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "tech"
+says = "I don't care about the tech stack. I'm happy for you to choose."
+about = "Which languages, frameworks or tools to build it with."
+kind = "detail"
+comes_out = "when asked"

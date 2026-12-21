@@ -1,0 +1,58 @@
+person = "Sam, an engineering manager of a 12-person team, short and slightly guarded, who asks for help with an offsite talk two months after layoffs and wants it to rebuild trust."
+max_replies = 20
+
+[[fact]]
+id = "layoffs"
+says = "Two months ago the company laid off 20% of staff and my team lost three people. Morale is low and people are quietly job hunting."
+about = "What has happened to the team recently and how the people in the room are feeling."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "slot"
+says = "I have a 20-minute slot on the first morning of a two-day offsite. It's my team, twelve people."
+about = "How long the talk is, when in the offsite it happens, and who is in the audience."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "why"
+says = "I want people to leave feeling that I'm being straight with them and that this team has a real future. I want to rebuild trust."
+about = "What they want the audience to think or feel when the talk is over."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "no-cheerleading"
+says = "No corporate cheerleading, no \"we're a family\" language, nothing that sounds like it came from HR. That would backfire badly."
+about = "What tone or content the talk must avoid."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "talk-that-failed"
+says = "My skip-level gave an all-hands after the layoffs that was full of spin, and people hated it."
+about = "A talk on this subject that the team has already heard and how it went over."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "talk-they-admired"
+says = "A former manager of mine once just put the numbers on a slide and said \"here's what I know and what I don't.\" I admired that."
+about = "A talk they have seen that they would like this one to be like."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "interactive-ending"
+says = "I'd like to end with something interactive, but I'm not sure what."
+about = "How the talk should end and whether the audience takes part."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "outline-only"
+says = "I don't need slides designed. An outline with talking points is fine."
+about = "What form the finished help should take: slides, a script, or an outline."
+kind = "detail"
+comes_out = "when asked or contradicted"

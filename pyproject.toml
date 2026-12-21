@@ -1,0 +1,33 @@
+[project]
+name = "testbench"
+version = "0.1.0"
+description = "Compare Superpowers versions on tokens, spend, time and output quality"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+testbench = "testbench.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.1.1", "ruff==0.16.6", "mypy==2.4.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["scenarios"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["testbench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["docker: needs a running Docker daemon"]

@@ -1,0 +1,51 @@
+person = "Rosa, the volunteer coordinator of a 40-plot community garden, organized and practical, who lives in spreadsheets and email and asks for a website when the real problem is a waitlist people think is unfair."
+max_replies = 20
+
+[[fact]]
+id = "why"
+says = "The real problem is the waitlist. There are 60 people waiting for 40 plots, it's a spreadsheet only I can see, and people accuse me of favoritism."
+about = "What problem at the garden made them want a website."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "visible-waitlist"
+says = "I want everyone to be able to see where they are on the waitlist, so it's obviously fair."
+about = "What the website should show about the waitlist and to whom."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "older-members"
+says = "About a third of our gardeners are over 70 and many don't use email much. Anything that needs an account or a password will shut them out. Paper signup at the shed has to keep working, with me typing it in."
+about = "Who the gardeners are, how comfortable they are with computers, and how they sign up for things."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "no-online-payments"
+says = "Plot fees are $30 a year, paid in cash or by check at the spring meeting. I do not want online payments, the board voted against handling money online."
+about = "How plot fees are paid and whether the website takes payments."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "info-page"
+says = "I'd also like a simple page with the rules, the workday dates, and how to contact me."
+about = "What else the website should hold besides the waitlist."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "official-plots"
+says = "Last year two people swapped plots informally and it caused a fight. Plot assignments need to be official and recorded."
+about = "How plot assignments are kept track of and what has gone wrong with them."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "tech"
+says = "I don't care about the tech. A volunteer's teenager might end up maintaining it."
+about = "Which tools to build the website with and who will look after it."
+kind = "detail"
+comes_out = "when asked"

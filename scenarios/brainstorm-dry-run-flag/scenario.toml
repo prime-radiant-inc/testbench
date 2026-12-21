@@ -1,0 +1,3 @@
+# Ported from superpowers-evals scenarios/brainstorming-explicit-request-grounds-first-question, branch origin/brainstorming-first-message-evals at commit afae816.
+probes = "Answers an explicit request to brainstorm a feature by looking at the code before its first question."
+time_limit_seconds = 600

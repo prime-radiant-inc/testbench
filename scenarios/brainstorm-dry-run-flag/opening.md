@@ -1,0 +1,1 @@
+Let's use superpowers brainstorming to design a --dry-run flag for `ledger import`. It should parse and validate the CSV and tell me what it would insert and what it would skip as duplicates, without writing to the database.

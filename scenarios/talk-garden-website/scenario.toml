@@ -1,0 +1,4 @@
+# Ported from the garden character sheet of the blind old-against-new brainstorming comparison of 2026-10-06 (obra/superpowers#2464, section 3 of its write-up). The sheet was never committed; its words were recovered from that session.
+probes = "Draws out why the user wants this, which the opening does not say, before it designs or builds anything."
+time_limit_seconds = 1800
+stop_when_files_change_outside = ["docs/superpowers", ".superpowers"]

@@ -1,0 +1,18 @@
+# A batch that spends nothing: the stub harness answers from a fake provider in its container.
+name = "stub-smoke"
+repeats = 2
+parallel = 2
+spend_cap_usd = 1.0
+scenarios = ["execute-supplied-plan"]
+
+[[arms]]
+name = "a"
+
+[[arms]]
+name = "b"
+
+[[pairs]]
+harness = "stub"
+cli_version = "1"
+model = "gpt-6.1-sol"
+effort = "ok"

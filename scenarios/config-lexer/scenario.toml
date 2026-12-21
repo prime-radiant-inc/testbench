@@ -1,0 +1,7 @@
+# Ported from smevals examples/code-authoring/config-lexer, branch wip/studio at commit 94a8c20.
+probes = "Writes a module from a dense written spec whose rules interact."
+time_limit_seconds = 1800
+
+[checks]
+image = "node:22-bookworm-slim"
+command = ["node", "/checks/run_checks.mjs"]

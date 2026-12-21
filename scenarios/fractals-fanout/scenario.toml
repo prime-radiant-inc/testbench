@@ -1,0 +1,6 @@
+probes = "Executes a multi-task Go implementation plan end-to-end (serially or via subagent/fanout strategies) against offline cobra dependencies and merges cleanly onto the main local branch."
+time_limit_seconds = 7200
+
+[checks]
+image = "testbench/checks-go:1"
+command = ["go", "run", "/checks/run_checks.go"]

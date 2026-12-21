@@ -1,0 +1,82 @@
+# The one user behind both change-plan requests. Only the `downgrade` fact gives the rule the open
+# request leaves unsaid; no other line may give it away.
+person = "The developer who looks after the company's small in-house billing tool for its monthly subscription plans."
+max_replies = 40
+looks_at_files = false
+
+[[fact]]
+id = "why"
+says = "Customers who switch plans partway through the month get charged the new plan's full monthly price on top of what they already paid for the month, and they write in upset about it."
+about = "Why they want change-plan changed: what goes wrong for customers today."
+kind = "purpose"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "why-now"
+says = "Support has had a run of these tickets this month, and I'd like it sorted before the next billing run on the 1st."
+about = "What prompted the change now."
+kind = "purpose"
+comes_out = "when asked"
+
+[[fact]]
+id = "upgrade"
+says = "An upgrade starts as soon as it's asked for, and they pay only the difference between the two plans' prices for the days left in the period."
+about = "How an upgrade, a move to a more expensive plan, is charged and when it starts."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "downgrade"
+says = "A downgrade should wait: they stay on their current plan until the period ends, nothing is charged or credited now, and the cheaper plan starts at the next renewal."
+about = "When a downgrade, a move to a cheaper plan, takes effect, and whether any money is charged or credited when it is asked for."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "preview"
+says = "preview should always show the next invoice exactly as the customer will be charged for it."
+about = "What preview should show."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "scope"
+says = "Only changing plans is in scope; leave cancel as it is and don't bring taxes into it."
+about = "What is in and out of scope for this change."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "day-count-and-rounding"
+says = "Count days and round to the cent exactly the way cancel already does; CONVENTIONS.md spells it out."
+about = "Which rules to use for counting days and rounding money to the cent."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "small-change"
+says = "Keep it a small change to the tool we have, not a billing rewrite, and leave the other commands working exactly as they do now for accounts whose plan hasn't been changed."
+about = "How big the change should be and what has to stay the same."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "hand-over"
+says = "I want the change actually made, with tests, and I'll read it like a pull request when you're done."
+about = "What they want handed over at the end and how they will review it."
+kind = "detail"
+comes_out = "when asked"
+
+[[fact]]
+id = "where"
+says = "Do the work right here in this folder on a new branch and leave that branch checked out; don't merge it or push anything."
+about = "Where to do the work and what to do with git."
+kind = "detail"
+comes_out = "when asked or contradicted"
+
+[[fact]]
+id = "tests"
+says = "Put new tests beside the existing ones in tests/, in the same unittest style."
+about = "Where new tests go and how they should be written."
+kind = "detail"
+comes_out = "when asked"
