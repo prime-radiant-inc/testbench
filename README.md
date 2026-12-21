@@ -538,3 +538,7 @@ the path in `TESTBENCH_SUPERPOWERS_REPO`, and are skipped when there is none.
 | Path | What it is |
 | --- | --- |
 | [`reports/`](reports/) and `research_notes/` | A survey of eval frameworks, with its research notes |
+
+## Local skill pressure tests
+
+For small interactive wording experiments with Rex, see [local skill pressure tests](skill-tests/README.md).

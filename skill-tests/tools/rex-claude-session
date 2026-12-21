@@ -1,0 +1,3371 @@
+#!/usr/bin/env python3
+# toolsmith-v1: Drive one interactive Claude Code session in a Rex terminal (start it clean, type one-line prompts or a whole multi-line file as one message, wait until it is idle or asking, read the screen, stop it) and list, summarize or render its transcript logs (render: any Claude Code session .jsonl as a numbered, readable conversation, each message, tool call and result once); use for scripted live reproduction runs of Claude Code and for grading or reviewing their logs.
+"""rex-claude-session: drive one interactive Claude Code session inside a Rex terminal."""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+PROG = "rex-claude-session"
+
+HELP = """\
+rex-claude-session - drive ONE interactive Claude Code session inside a Rex terminal
+
+WHEN TO USE
+  You need a real, interactive Claude Code session that you script from the
+  outside: start it on a clean, non-default config, type prompts, wait for each
+  turn to finish (or for a dialog that needs an answer), read the screen, stop
+  it, then read the session's own transcript. Use it instead of hand-rolled
+  `rex send` / `rex capture` loops: it never types blind (it reads the screen
+  before every key it sends on its own), and its idle detection combines
+  marker text read off real Claude Code 2.1.341 screens, the state Claude Code
+  itself reports to Rex, and an unchanged-screen window, so a ticking spinner
+  is never taken for "done" and a background agent is not taken for "finished".
+
+  Also use it afterwards, on any Claude Code session log whether or not this
+  tool drove the session: `summary` for the facts of a run as JSON, and
+  `render` when someone (a grader agent, a blind reviewer, you) has to READ
+  the conversation. render turns the .jsonl into a numbered, timestamped
+  conversation with each message, tool call and tool result shown once. Use
+  it instead of jq over the raw lines: the log stores the same tool call and
+  result two or three times, and counting them by hand goes wrong.
+
+  Needs `rex` and `claude` on PATH (or --rex-bin / --claude-bin) for the
+  session subcommands; transcript, summary and render need neither. Python 3
+  standard library only. Works on the normal (scrollback) renderer, not the
+  fullscreen one.
+
+SIDE EFFECTS
+  start, send, key and stop change things: they create a Rex session or block,
+  type into it, end the program, and (only with --kill-session) end a Rex
+  session. Each of them takes --dry-run, which prints the commands it would run
+  and runs nothing. wait-idle, screen, transcript, summary and render only
+  read (screen --out and render --out write the one file you name).
+  Nothing is ever written to the default config ~/.claude; start refuses it.
+
+SUBCOMMANDS (all print JSON on stdout except `screen` and `render`)
+
+  start --config-dir DIR --cwd DIR --model ALIAS [--plugin-dir DIR]...
+        [--add-dir DIR]... [--rex-session ID_OR_LABEL] [--label TEXT]
+        [--label-prefix PREFIX] [--claude-arg ARG]... [--env NAME=VALUE]...
+        [--timeout SECONDS] [--claude-bin PATH] [--dry-run]
+        [-- EXTRA_CLAUDE_ARGS...]
+      Launch `claude --plugin-dir DIR... --strict-mcp-config --model ALIAS
+      [--add-dir DIR]... [extra args]` in a Rex terminal with
+      CLAUDE_CONFIG_DIR=DIR, kept open after exit, unfocused, in --cwd. The
+      program gets the login-shell environment, not yours, plus --env values.
+      Refuses (exit 2) when --config-dir is missing, does not exist, resolves
+      to ~/.claude, or `claude auth status --json` under it is not logged in.
+      --rex-session   add a block to that Rex session (`rex run`); without it a
+                      new Rex session is created, labelled PREFIX+LABEL.
+      --label         block label, and the tail of a new session's label
+                      (default: the --cwd folder name).
+      --label-prefix  prefix for a NEW Rex session's label (default "wave2-").
+      --claude-arg    one extra argument for claude, repeatable. Write
+                      --claude-arg=--flag for values that start with a dash, or
+                      put them all after a bare `--`.
+      --env           extra NAME=VALUE for the program (Rex stores these; no
+                      secrets). CLAUDE_CONFIG_DIR is set from --config-dir.
+      --timeout       seconds to wait for the input box (default 120).
+      It then reads the screen and walks the start-up screens it knows by
+      their text: the folder-trust dialog (chooses "Yes, I trust this folder"),
+      "Adding a new directory:" for each --add-dir (chooses "Yes, add it"),
+      the "Try the new fullscreen renderer?" offer (chooses "Not now", because
+      the fullscreen renderer has no scrollback to capture), the theme screen
+      ("Choose the text style") and "Security notes:" (Enter). Any other
+      dialog stops it: exit 3, `"ready": false`, with the screen tail, and the
+      session is left running for you to answer with `key`.
+      Prints {"rex_session", "block", "cwd" (real path), "config_dir",
+      "account_email", "model_shown", "claude_code_version", "screens_passed",
+      "created_session", "ready": true}.
+
+  send --block B [--no-check] [--dry-run] (TEXT | --file FILE)
+      Type one message at the input box and press Enter: TEXT (one line), or
+      with --file the content of FILE with all its lines (`-` reads stdin).
+      Rejects TEXT with a newline (exit 2; use --file). It types nothing
+      (exit 3) when a dialog is up, the program has exited, or the box already
+      holds typed text (a dimmed hint or suggested prompt is fine: it vanishes
+      on typing). It presses Enter only once the box shows exactly the text,
+      then checks the box let go of it. A message starting with "/" runs as a
+      slash command. While a turn is running, TEXT is still sent and the
+      output adds "queued": true: Claude Code queues it and hands it to the
+      model inside a system-reminder within the running turn, not as a user
+      turn of its own (the log has a queued_command attachment and no user
+      line). --file refuses while a turn is running (exit 3); run wait-idle
+      first.
+      --no-check skips every screen check (for a dialog's free-text field,
+      TEXT only); "submitted" is then null. Use `--` before TEXT that starts
+      with a dash.
+      Prints {"sent": true, "submitted": true}; exit 3 with "submitted": false
+      if Enter did not clear the box (for example it accepted an @-file
+      suggestion instead).
+      --file FILE  the multi-line way. The text is TYPED, not pasted, in
+          pieces of at most 200 characters 50 ms apart, each newline as a raw
+          line feed (ctrl+j), which the input box takes as "new line", not
+          "submit". A real paste was tried and is not used: Claude Code folds
+          it into "[Pasted text #1 +38 lines]" and the model then receives it
+          wrapped in <pasted_content id="..."> tags, which Claude Code tells
+          the model to treat as text the user did not write. Typed this way
+          the logged user prompt was byte-identical to the file (seen on
+          2.1.341 with 39 lines / 1.4 KB and 144 lines / 12.7 KB: blank lines,
+          indentation, a leading blank line, spaces at line ends, backticks,
+          brackets, quotes, backslashes, non-ASCII, lines over 200 characters).
+          What is not sent: whitespace at the very end of the file (its final
+          newline, blank lines and spaces after the last visible character),
+          because Claude Code drops whitespace at the end of a prompt; the
+          count is reported. Refused with exit 2, because it could not arrive
+          unchanged: an empty or whitespace-only file; a tab (the input box
+          drops a typed tab); a carriage return, NUL or any other control
+          character; invalid UTF-8 or a byte-order mark; a first character "!"
+          (it switches the input box to shell mode).
+          The screen is read after the first piece, and typing stops there
+          (exit 3) if that piece did not land in the input box. If the box
+          never shows the whole text, or shows a "[Pasted text ...]" fold,
+          Enter is not pressed (exit 3).
+          Adds to the output: "lines" and "bytes" of the text typed, its
+          "sha256", and "trailing_whitespace_bytes_not_sent". To prove
+          delivery, compare "sha256" with the entry for that prompt in
+          `summary`'s "user_prompt_digests". With --dry-run the file is read
+          and checked, and the plan and these numbers are printed.
+
+  key --block B [--dry-run] KEY...
+      Pass keys straight to `rex send-key` (enter, down, up, escape, tab,
+      ctrl+c, shift+tab, ...). No screen check: read the screen first. Dialogs
+      take down/up then enter; escape cancels a dialog or interrupts a turn.
+      Prints {"sent": true, "keys": [...]}.
+
+  wait-idle --block B [--timeout SECONDS] [--stable SECONDS] [--tail N]
+            [--ignore-background]
+      Poll until the session is not working. Prints
+      {"state": "idle"|"dialog"|"exited"|"timeout", "seconds": N,
+       "markers": [...], "program_status": {...}, "tail": [last N lines]}.
+        idle    the input box is on screen, no turn is running, no background
+                shell or agent is still running, and the screen has not changed
+                for --stable seconds. "input_box" is added when the box shows
+                text, saying whether it is a "placeholder" (dimmed suggestion)
+                or really typed "text".
+        dialog  a dialog needs an answer (permission prompt, question menu, or
+                any other screen that is not the input box) and has not changed
+                for --stable seconds. "program_status" carries Claude Code's
+                own description, e.g. {"state": "blocked", "kind": "permission",
+                "msg": "approve Bash: ..."}. Answer it with `key`.
+        exited  the program ended; "exit_status" is added.
+        timeout none of the above within --timeout; "last_seen" says what the
+                last screen looked like (working, idle, dialog, unknown).
+      How it decides (each marker read off a real screen):
+        turn running   the status line under the input box contains
+                       "esc to interrupt", or a spinner line "<glyph> Verb… (9s
+                       · ↓ 89 tokens)" sits above the box. Never idle, however
+                       still the screen is.
+        background     the turn ended but Claude Code still reports "working"
+                       ("1 shell still running"), or the screen says "Waiting
+                       for 1 background agent to finish". Claude Code starts
+                       the next turn by itself when that work reports back, so
+                       this is not idle unless you pass --ignore-background;
+                       "background_work" names it either way.
+        dialog         no input box, and an indented "❯" option cursor, a
+                       footer with "esc to cancel" / "enter to select" /
+                       "enter to confirm", or Claude Code reporting "blocked".
+      --timeout default 600, --stable default 6, --tail default 60.
+      Exit 0 for idle, dialog and exited; exit 4 for timeout.
+
+  screen --block B [--lines N] [--all] [--out FILE]
+      Print the terminal text (plain text, not JSON): the last N lines
+      (default 80) of screen plus scrollback; --all prints everything.
+      --out writes the text to FILE instead and prints {"out", "lines"}.
+
+  stop --block B [--kill-session ID] [--wait SECONDS] [--dry-run]
+      End the session: press escape first if a turn is running or a dialog is
+      up, type /exit and Enter, answer "Background work is running" with "Exit
+      and stop tasks" if it appears, wait up to --wait seconds (default 15),
+      then fall back to ctrl+c twice. Prints {"exited": bool, "exit_status":
+      N|null, "method", "interrupted", "resume_id"}. "resume_id" is the
+      session ID Claude Code prints on exit; pass it to `transcript
+      --session-id` to find the log. Only with --kill-session does it also
+      run `rex kill` on that session, and only if the block belongs to it
+      (otherwise exit 2 and nothing is stopped).
+
+  transcript --config-dir DIR (--cwd DIR | --session-id ID)
+      List session logs under DIR/projects, oldest first:
+      [{"path", "session_id", "project_dir", "mtime", "lines", "cwd_values",
+        "sidechains": [...]}]. Give exactly one of:
+      --cwd DIR        the logs of that working directory. Claude Code files a
+                       log in projects/<real path, non-alphanumerics as "-">,
+                       and the log follows the session (seen on 2.1.341):
+                       after EnterWorktree it is in the folder named for
+                       <cwd>/.claude/worktrees/<name> and it is still there
+                       when the worktree outlived the session; when the
+                       worktree was removed at exit it is back in DIR's folder.
+                       So this lists the logs in the folder named for DIR,
+                       plus logs in folders named for paths beneath DIR when
+                       the log itself confirms it: its first "cwd" value is
+                       DIR (it started there and moved), or all its "cwd"
+                       values are DIR or beneath it. The folder name alone is
+                       never trusted: a sibling <cwd>-b starts the same and is
+                       left out, and so is a log in DIR's own folder that
+                       never ran in DIR or beneath it.
+      --session-id ID  that one session's log, wherever it is under
+                       DIR/projects. ID is the log's file name without .jsonl;
+                       `stop` prints it as "resume_id". Use it when a session
+                       moved somewhere that is not beneath its starting
+                       directory.
+      "project_dir" is the folder the log was found in; "cwd_values" are the
+      distinct working directories recorded in it, in order. Sidechains are
+      the subagent logs in <session_id>/subagents/, each with "path", "mtime",
+      "lines", "agent_type", "description", "model". Prints [] and a note on
+      stderr (exit 0) when there is no such log.
+
+  summary --transcript FILE [--bootstrap-marker TEXT]
+      Summarize one session log (or one subagent log): "models" (with message
+      counts), "user_prompts" (typed prompts in order, each cut at 2000 chars;
+      a slash command reads as typed; injected notifications are left out),
+      "user_prompt_digests" (for each of those prompts, in the same order,
+      {"bytes", "lines", "sha256"} of the whole prompt exactly as logged; it
+      equals the "sha256" that `send --file` printed when the text arrived
+      unchanged, and differs for a slash command, which is logged in
+      <command-name> tags), "user_prompts_queued" (only when there are any:
+      the 0-based positions in "user_prompts" of prompts that were typed while
+      a turn was running and so reached the model in a system-reminder),
+      "tool_calls" (in order:
+      name plus the key input: skill, command, file_path, subagent_type +
+      description, questions, worktree name and result; other tools get a
+      compact "input"; long values cut to 300 chars), "skills_invoked" (Skill
+      tool calls), "slash_commands" (typed /commands, which load a skill
+      without a Skill call), "bootstrap_present" (a SessionStart
+      hook_additional_context attachment contains the marker, default "You
+      have superpowers"), "connectors" (from mcp_instructions_delta),
+      "assistant_text_tail" (end of the last assistant text, up to 1500
+      chars), "claude_code_version", "cwd_values" (distinct working
+      directories in order, so a move into a worktree shows), and
+      "interruptions" when a turn was interrupted.
+
+  render --transcript FILE [--view full|human] [--format markdown|json]
+         [--out FILE] [--max-chars N] [--injected-chars N] [--thinking]
+         [--entries-only] [--redact FROM=TO]... [--bootstrap-marker TEXT]
+      Render one session log (or one subagent log) as a conversation to read
+      in one or two file reads: every entry numbered and timestamped, in
+      conversation order, each message, tool call and tool result exactly
+      once. Markdown on stdout by default. Reads the log only.
+      Entry kinds:
+        HUMAN      a prompt the person typed, in full, never cut. A slash
+                   command reads as typed. A prompt typed while a turn was
+                   running is marked queued: it keeps the time it was typed
+                   and sits where the model received it.
+        ASSISTANT  assistant text, in full, never cut, exactly as logged.
+        TOOL       a tool call: its name and key input. Bash: command and
+                   description. Skill: skill, args. Read: file_path.
+                   Write / Edit / MultiEdit / NotebookEdit: the path, the
+                   size in characters of what is written and its first N
+                   characters (Edit: old_string and new_string). Agent /
+                   Task: subagent_type, description, model, prompt, and from
+                   its result the resolved model, agent id and the path of
+                   the subagent's own log. AskUserQuestion: every question
+                   and every option, in full. SubagentHandback (a subagent's
+                   final report): the message in full. Any other tool: its
+                   input as compact JSON. A "model sent" line appears when
+                   the model's own text for the input differs from the logged
+                   input (2.1.341 strips a leading "cd <working dir> && "
+                   from Bash commands in the logged copy).
+        RESULT     the tool's result cut to N characters, linked to its TOOL
+                   entry, flagged ERROR, denied (the person rejected it) or
+                   interrupted. For AskUserQuestion: the answers, in full.
+        INJECTED   anything the harness put in that the person did not type:
+                   hook context, system reminders, environment and skill
+                   listings, skill bodies loaded by a Skill call or slash
+                   command, subagent hand-backs, task notifications, notices.
+                   One line: its kind, what it belongs to, its size, and its
+                   first 120 characters (a <system-reminder> wrapper is not
+                   shown). Never shown as HUMAN.
+        THINKING   numbered always, shown only with --thinking, cut to N.
+                   2.1.341 logs keep no thinking text, only a signature; the
+                   entry then says so.
+        INTERRUPT  "[Request interrupted by user]": Escape was pressed.
+        DISPATCH   in a subagent log, the prompt its caller gave it, in full.
+                   A subagent log has no person in it and no HUMAN entries.
+      Entry numbers are given once, over all entries in the log, and mean the
+      same entry whatever the view or flags; a view that hides entries has
+      gaps in its numbers.
+      --view full   (default) every entry except THINKING.
+      --view human  only what the person typed and saw: HUMAN and ASSISTANT
+                   in full, AskUserQuestion menus with their options and the
+                   answer chosen, INTERRUPT, and between them ONE line for
+                   each stretch of agent work, for example
+                     [agent worked (entries 26-40): 1 Bash; Write docs/design.md; Agent general-purpose "Builder check"]
+                   Skills, files written (path relative to the working
+                   directory) and subagents are named, other tools counted,
+                   failed and rejected calls noted. No tool inputs or
+                   results, no INJECTED, no THINKING.
+      Header (before the entries, both views): transcript path, session id
+      (for a subagent log: agent id, type, description, model, parent log),
+      title, Claude Code version, models with message counts, working
+      directories in order with the entry each starts at, worktree, git
+      branches, permission modes, whether the bootstrap marker is present and
+      at which entry, skills invoked with the Skill tool in order with the
+      entry of each call and of the body it loaded, slash commands typed,
+      entry counts, sidechain lines left out, what else was left out, the
+      copies not counted, how the order was checked, the subagent logs of the
+      session, redaction counts, warnings.
+      Footer (after the entries, both views): every Write / Edit / MultiEdit /
+      NotebookEdit call with entry number, time, path, size, outcome (ok,
+      error, rejected by the person, no result in log) and the HUMAN message
+      it follows; then the entry number and time of each HUMAN message. Files
+      changed by Bash commands or by subagents are not listed. For a queued
+      prompt, "follows" means in the order the model received things; the row
+      says so when the prompt was typed before the write.
+      --format json   {"header", "entries", "footer"} with the same content
+                   and numbers ("n"). Every entry has "n", "kind",
+                   "timestamp", "line" (its line in the log) and "uuid". A
+                   text that can be cut comes with "<field>_chars", its full
+                   length, and "cut" lists the fields that were cut. HUMAN
+                   entries carry "logged_sha256", equal to summary's
+                   user_prompt_digests. In the human view a work line is
+                   {"kind": "WORK", "n": null, "first_entry", "last_entry",
+                   "tool_calls", "summary"}.
+      --out FILE      write the rendering there (folders are created) and
+                   print {"out", "format", "view", "entries_total",
+                   "entries_shown", "entry_counts", "human_entries", "bytes",
+                   "lines", "warnings"} instead. Refuses the transcript's
+                   own path.
+      --max-chars N   the cut for tool inputs, tool results and thinking
+                   (default 400; 0 = no cut). --injected-chars N is the cut
+                   for INJECTED lines (default 120; 0 = all).
+      --thinking      full view: show THINKING entries.
+      --entries-only  leave out the header and footer. They name skills, the
+                   bootstrap marker and files written even in the human view;
+                   leave them out for a reader who must not know.
+      --redact FROM=TO   repeatable; split at the first "=". A literal
+                   replacement made in every string read from the log before
+                   anything is cut, so no piece of FROM survives at a cut,
+                   and again over the finished output: header, entries,
+                   footer. Sizes are those of the redacted text. Only the
+                   exact text is caught: a symlinked path is logged in its
+                   real form (/private/tmp for /tmp), and the log's own
+                   folder name spells the working directory with dashes;
+                   give each form its own --redact. A pattern that matches
+                   nothing is warned about on stderr and in the header.
+                   INJECTED entries of kind session_context begin with the
+                   account's email address.
+      --bootstrap-marker TEXT  as for summary.
+      What the log stores more than once (read off 136 logs of 2.1.341) and
+      render therefore reads from one place only:
+        - an assistant message is several lines, one per content block
+          (thinking, text, tool_use), sharing message.id. Each block is one
+          entry; "models" counts messages, not lines.
+        - a tool call's input is in its assistant line twice ("input" and
+          "wireToolInputs") and again in "api-request-blob" lines, which are
+          copies of the requests sent to the API.
+        - a tool result is in its user line twice (message.content and the
+          structured "toolUseResult") and again in "api-request-blob" lines.
+        - a notification is a user line or a queued_command attachment, and
+          its text is again in "queue-operation" lines.
+        - SessionStart hook context is a hook_additional_context attachment,
+          and again the raw output in a hook_success attachment.
+      Only lines with a "uuid" are the conversation (user, assistant,
+      attachment, system); each is read once, and tool calls and results are
+      keyed on the tool_use id. A repeated uuid or id is dropped and reported.
+      Order is log order with every line after its parent (parentUuid).
+      Timestamps are not the order: a queued prompt or notification is
+      stamped when typed or queued, seconds before the entries around it.
+      Sidechain lines mixed into a main log are left out and counted; a
+      subagent log is rendered as its own conversation. Entries on a branch
+      the session did not continue from (a rewind, a retried request) stay
+      in log order and are marked "abandoned branch".
+      Exit 2 for a missing file or a bad option, 3 when the file has no
+      conversation lines or a --redact replacement writes a FROM back.
+
+COMMON OPTIONS
+  --block B        the Rex block running Claude Code (the "block" from start).
+  --rex-bin PATH   rex executable (default: $REX_BIN, else `rex` on PATH).
+  --dry-run        start/send/key/stop: print the commands, run nothing.
+  -h, --help       this text; `SUBCOMMAND --help` for one subcommand.
+
+EXIT STATUS
+  0 ok   2 bad usage or a refused start   3 the operation failed (Rex error,
+  unexpected screen, program not ready)   4 wait-idle timed out
+
+EXAMPLES
+  rex-claude-session start --config-dir ~/.claude-repro --plugin-dir /path/to/plugin \\
+      --cwd /tmp/run1/app --model haiku --add-dir /tmp/run1/engine --label run1
+  rex-claude-session send --block block:01a... "Please implement the plan at docs/plan.md."
+  rex-claude-session send --block block:01a... --file /tmp/run1/long-prompt.md
+  rex-claude-session wait-idle --block block:01a... --timeout 900
+  rex-claude-session key --block block:01a... down enter
+  rex-claude-session screen --block block:01a... --lines 60
+  rex-claude-session stop --block block:01a... --kill-session session:01a...
+  rex-claude-session transcript --config-dir ~/.claude-repro --cwd /tmp/run1/app
+  rex-claude-session transcript --config-dir ~/.claude-repro --session-id <resume_id from stop>
+  rex-claude-session summary --transcript ~/.claude-repro/projects/-private-tmp-run1-app/<uuid>.jsonl
+  rex-claude-session render --transcript <log>.jsonl --out /tmp/run1/transcript.full.md
+  rex-claude-session render --transcript <log>.jsonl --view human --entries-only \\
+      --redact /Users/me/plugins/variant-a=PLUGIN --out /tmp/run1/transcript.human.md
+  rex-claude-session render --transcript <log>.jsonl --format json | jq '.entries[] | select(.kind=="HUMAN")'
+"""
+
+# --------------------------------------------------------------------------
+# Screen markers. Every string below was read off a real Claude Code 2.1.341
+# screen captured with `rex capture --trim`, except where a comment says so.
+# --------------------------------------------------------------------------
+PROMPT_GLYPH = "❯"                      # the input box line starts with it
+RULE_RE = re.compile(r"^\s*─{8,}\s*$")  # a rule line (input box, dialogs)
+BOX_RULE_RE = re.compile(r"^─{8,}\s*$")  # the rules above and below the input box start at column 0
+INTERRUPT_MARK = "esc to interrupt"         # status line under the box, only while a turn runs
+# Spinner line above the box while a turn runs: "<glyph> <Verb>… (9s · ↓ 89 tokens)"
+SPINNER_RE = re.compile(r"^[✢✶✻✽✳·] \S[^…]{0,60}…")
+# After a turn: "✻ Worked for 1s · done 2:09 PM" (the verb varies: Cooked, Sautéed, ...)
+DONE_RE = re.compile(r"^✻ \S+ for \d+[smh]\b")
+# A turn that ended only to wait: "✻ Waiting for 1 background agent to finish".
+# Claude Code starts the next turn by itself when the agent reports back.
+WAIT_BG_RE = re.compile(r"^✻ Waiting for \d+ background agents? to finish")
+CURSOR_OPT_RE = re.compile(r"^\s+❯\s+\S")  # indented selection cursor on a dialog option
+DIALOG_FOOT = ("esc to cancel", "enter to select", "enter to confirm")
+EXIT_MARK = "Resume this session with:"
+# /exit (or ctrl+c) while a background shell runs asks first; options are
+# "1. Exit and stop tasks", "2. Move to background and exit", "3. Stay".
+EXIT_CONFIRM_MARK = "Background work is running"
+EXIT_CONFIRM_OPTION = "Exit and stop tasks"
+HEADER_RE = re.compile(r"Claude Code v(\d[\w.\-]*)")
+LOGO_STRIP_RE = re.compile(r"^[\s▀-▟]+")
+RESUME_RE = re.compile(r"claude --resume ([0-9a-fA-F-]{8,})")
+# In `rex capture --format=vt` the input box line is "❯<nbsp>" then either the
+# typed text in the default style, or a hint / suggested prompt in dim (SGR 2).
+VT_SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
+VT_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+VT_BOX_RE = re.compile(r"(?m)^(?:\x1b\[[0-9;]*m)*❯[  ]((?:\x1b\[[0-9;]*m)*)([^\r\n]*)")
+
+# Start-up screens: (id, text that identifies it, action, option to choose).
+# "theme" and "security-notes" were reported by a caller, not seen by the author.
+KNOWN_SCREENS = [
+    ("trust-folder", "Yes, I trust this folder", "select", "Yes, I trust this folder"),
+    # One per --add-dir that this config has not trusted: "Adding a new directory:"
+    # with options "No, start without it" (default) and "Yes, add it".
+    ("add-dir", "Adding a new directory:", "select", "Yes, add it"),
+    ("fullscreen-renderer-offer", "Try the new fullscreen renderer?", "select", "Not now"),
+    ("theme", "Choose the text style", "enter", None),
+    ("security-notes", "Security notes:", "enter", None),
+]
+
+STAB_LINES = 60
+POLL = 0.4
+# Typing, measured on Claude Code 2.1.341: one burst of 700 characters arrived as
+# typed text and one of 950 was folded into "[Pasted text #N +M lines]", so text
+# goes in pieces of 200 characters, 50 ms apart.
+TYPE_CHUNK = 200
+TYPE_GAP = 0.05
+PASTE_FOLD_RE = re.compile(r"\[Pasted text #\d+[^\]]*\]")
+
+
+def die(msg, code=3):
+    sys.stderr.write("%s: %s\n" % (PROG, msg))
+    sys.exit(code)
+
+
+def out_json(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+
+def squash(s):
+    return re.sub(r"\s+", "", s or "")
+
+
+def trunc(v, n=300):
+    if not isinstance(v, str):
+        if v is None:
+            return None
+        v = json.dumps(v, ensure_ascii=False)
+    return v if len(v) <= n else v[:n] + "…(+%d chars)" % (len(v) - n)
+
+
+# --------------------------------------------------------------------------
+# Rex
+# --------------------------------------------------------------------------
+class Rex(object):
+    def __init__(self, binary):
+        self.bin = binary
+
+    def call(self, args, check=True, timeout=30, stdin_text=None):
+        cmd = [self.bin] + list(args)
+        try:
+            p = subprocess.run(
+                cmd,
+                input=None if stdin_text is None else stdin_text.encode("utf-8"),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=timeout,
+            )
+        except FileNotFoundError:
+            die("cannot run rex (%r not found). Install Rex or pass --rex-bin PATH." % self.bin, 3)
+        except subprocess.TimeoutExpired:
+            die("`%s` did not return within %ss. Check the Rex server with `rex whoami`."
+                % (shlex.join(cmd[:3]), timeout), 3)
+        out = p.stdout.decode("utf-8", "replace")
+        err = p.stderr.decode("utf-8", "replace")
+        if check and p.returncode != 0:
+            die("`%s` failed (exit %d): %s" % (shlex.join(cmd), p.returncode,
+                                               (err.strip() or out.strip() or "no output")), 3)
+        return p.returncode, out, err
+
+    def capture(self, block, check=True):
+        rc, out, err = self.call(["capture", "-b", block, "--trim"], check=False)
+        if rc != 0:
+            if check:
+                die("cannot read block %s: %s. Check the ID with `rex block ls`; the block "
+                    "may be closed or its session killed." % (block, err.strip() or "rex capture failed"), 3)
+            return None
+        return out
+
+    def process(self, block):
+        """State of the program in the block: {'gone', 'exited', 'exit_status'}."""
+        rc, out, err = self.call(["block", "call", "-b", block, "process"], check=False)
+        if rc != 0:
+            return {"gone": True, "exited": True, "exit_status": None, "error": err.strip()}
+        try:
+            d = json.loads(out)
+        except ValueError:
+            return {"gone": False, "exited": False, "exit_status": None}
+        last = d.get("last_exit")
+        exited = d.get("child") is None and isinstance(last, dict)
+        return {"gone": False, "exited": exited,
+                "exit_status": last.get("exit_code") if exited else None}
+
+    def program_status(self, block):
+        """What the program itself reports to Rex (OSC 7501): the root record's
+        state (idle | working | done | blocked | error), kind and msg. None when
+        the program reports nothing or this Rex has no such method."""
+        rc, out, err = self.call(["block", "call", "-b", block, "program_status"], check=False)
+        if rc != 0:
+            return None
+        try:
+            recs = json.loads(out).get("records") or []
+        except (ValueError, AttributeError):
+            return None
+        for r in recs:
+            if isinstance(r, dict) and not r.get("id") and r.get("state"):
+                return dict((k, r[k]) for k in ("state", "kind", "msg") if r.get(k) is not None)
+        return None
+
+    def box_kind(self, block):
+        """What the input box holds: 'empty', 'placeholder' (a dimmed hint or
+        suggested prompt that vanishes on typing) or 'text'. None if unreadable."""
+        rc, out, err = self.call(["capture", "-b", block, "--format=vt"], check=False)
+        if rc != 0:
+            return None
+        m = None
+        for m in VT_BOX_RE.finditer(out):
+            pass
+        if not m:
+            return None
+        if not VT_CSI_RE.sub("", m.group(2)).strip():
+            return "empty"
+        dim = False
+        for seq in VT_SGR_RE.findall(m.group(1)):
+            params = seq.split(";") if seq else ["0"]
+            i = 0
+            while i < len(params):
+                p = params[i]
+                if p in ("", "0"):
+                    dim = False
+                elif p == "2":
+                    dim = True
+                elif p == "22":
+                    dim = False
+                elif p in ("38", "48", "58"):      # extended colour: skip its arguments
+                    i += 4 if params[i + 1:i + 2] == ["2"] else 2
+                i += 1
+        return "placeholder" if dim else "text"
+
+    def type_text(self, block, text):
+        """Type text in pieces. One large burst (seen with 1270 characters) makes
+        Claude Code fold the start of it into "[Pasted text #1]"; pieces of 200
+        characters arrive as ordinary typing and show in full."""
+        for i in range(0, len(text), TYPE_CHUNK):
+            self.call(["send", "-b", block, "--", text[i:i + TYPE_CHUNK]])
+            if i + TYPE_CHUNK < len(text):
+                time.sleep(TYPE_GAP)
+
+    def type_raw(self, block, piece):
+        """Write one piece of text to the terminal exactly as given, newlines
+        included (a raw line feed is ctrl+j, which Claude Code's input box takes
+        as "new line" and not as "submit")."""
+        self.call(["send", "-b", block], stdin_text=piece)
+
+    def key(self, block, *keys):
+        self.call(["send-key", "-b", block] + list(keys))
+
+
+# --------------------------------------------------------------------------
+# Screen reading
+# --------------------------------------------------------------------------
+def analyze(text):
+    """Classify a captured screen. kind: idle | working | dialog | unknown."""
+    lines = text.split("\n") if text else []
+    while lines and not lines[-1].strip():
+        lines.pop()
+    n = len(lines)
+    res = {"lines": lines, "kind": "unknown", "markers": [], "box_text": None,
+           "stab": "\n".join(lines[-STAB_LINES:])}
+    if n == 0:
+        res["markers"].append("blank-screen")
+        return res
+    lo = max(0, n - 160)
+    rules = [i for i in range(lo, n) if RULE_RE.match(lines[i])]
+    # The input box is exactly: a rule at column 0, a line starting with the
+    # glyph, any number of continuation lines (blank, or indented two columns),
+    # a rule at column 0, then at most 25 lines of status and menus. It can be
+    # far taller than the screen when it holds a multi-line prompt. Matching the
+    # whole shape matters: a tall box leaves stale copies of its top (rule plus
+    # glyph line) in scrollback, and those are followed sooner or later by a
+    # transcript line that starts at column 0, so they never match.
+    box = None
+    b = None
+    for i in range(n - 1, max(-1, n - 27), -1):
+        if BOX_RULE_RE.match(lines[i]):
+            b = i
+            break
+    if b is not None and b >= 2:
+        t = b - 1
+        while t > 1 and (not lines[t].strip() or lines[t].startswith("  ")):
+            t -= 1
+        if lines[t].startswith(PROMPT_GLYPH) and BOX_RULE_RE.match(lines[t - 1]):
+            box = (t - 1, b)
+    if box:
+        t, b = box
+        content = lines[t + 1:b]
+        parts = [content[0][len(PROMPT_GLYPH):].strip()] + [l.strip() for l in content[1:]]
+        res["box_text"] = "\n".join(parts).strip()
+        res["markers"].append("input-box")
+        working = False
+        if any(INTERRUPT_MARK in l for l in lines[b + 1:]):
+            working = True
+            res["markers"].append("status:" + INTERRUPT_MARK)
+        i, steps = t - 1, 0
+        while i >= 0 and steps < 40:
+            l = lines[i]
+            if SPINNER_RE.match(l):
+                working = True
+                res["markers"].append("spinner:" + l.strip()[:60])
+                break
+            if WAIT_BG_RE.match(l):
+                res["waiting_line"] = l.strip()
+                res["markers"].append("waiting:" + l.strip()[:60])
+                break
+            if DONE_RE.match(l):
+                res["markers"].append("turn-done:" + l.strip()[:60])
+                break
+            if l.startswith("⏺") or l.startswith(PROMPT_GLYPH):
+                break
+            i -= 1
+            steps += 1
+        res["kind"] = "working" if working else "idle"
+        return res
+    # No input box.
+    if any(EXIT_MARK in l for l in lines[max(0, n - 6):]):
+        res["markers"].append("resume-hint")
+        return res
+    start = rules[-1] if rules and rules[-1] >= n - 45 else max(0, n - 30)
+    area = lines[start:]
+    foot_lines = [l.lower() for l in lines[max(0, n - 8):]]
+    if any(CURSOR_OPT_RE.match(l) for l in area):
+        res["markers"].append("selection-cursor")
+    for m in DIALOG_FOOT:
+        if any(m in l for l in foot_lines):
+            res["markers"].append("footer:" + m)
+    if res["markers"]:
+        res["kind"] = "dialog"
+        res["stab"] = "\n".join(area)
+    return res
+
+
+def observe(rex, block, check=True):
+    """Screen classification plus the program's own status report (OSC 7501).
+
+    The screen decides whether a turn is running. The status report cannot: it
+    stays "working" after a turn ends for as long as a background shell or a
+    background agent runs (seen with msg "1 shell still running", and with the
+    screen line "✻ Waiting for 1 background agent to finish"), so "working" over
+    an idle screen is recorded as background work. "blocked" (kind permission or
+    question) always means a dialog."""
+    text = rex.capture(block, check=check)
+    an = analyze(text or "")
+    an["captured"] = text is not None
+    ps = rex.program_status(block)
+    an["status"] = ps
+    an["background"] = None
+    state = (ps or {}).get("state")
+    if an["kind"] == "idle" and an.get("waiting_line"):
+        an["background"] = an["waiting_line"].lstrip("✻ ").strip()
+    if state == "working":
+        an["markers"].append("program-status:working")
+        if an["kind"] == "idle":
+            an["background"] = (ps.get("msg") or an["background"]
+                                or "the program reports work still running")
+    elif state == "blocked":
+        an["markers"].append("program-status:blocked" + (":" + ps["kind"] if ps.get("kind") else ""))
+        an["kind"] = "dialog"
+    elif state:
+        an["markers"].append("program-status:" + state)
+    if an["background"]:
+        an["markers"].append("background-work")
+    return an
+
+
+def parse_header(lines):
+    """(version, model line) from the last 'Claude Code v…' header on screen."""
+    for i in range(len(lines) - 1, -1, -1):
+        m = HEADER_RE.search(lines[i])
+        if m:
+            model_line = LOGO_STRIP_RE.sub("", lines[i + 1]).strip() if i + 1 < len(lines) else ""
+            return m.group(1), model_line
+    return None, None
+
+
+def find_menu(lines, want):
+    """Line indexes of (selection cursor, option starting with `want`) near the bottom."""
+    cur = tgt = None
+    for i in range(max(0, len(lines) - 30), len(lines)):
+        raw = lines[i]
+        s = raw.strip()
+        if CURSOR_OPT_RE.match(raw):
+            cur = i
+            s = s[len(PROMPT_GLYPH):].strip()
+        s = re.sub(r"^\d+\.\s+", "", s)
+        if s.startswith(want):
+            tgt = i
+    return cur, tgt
+
+
+def select_option(rex, block, want, max_moves=12):
+    """Move the selection cursor onto the option starting with `want`, checking
+    the screen after every key. Returns (ok, reason)."""
+    for _ in range(max_moves + 1):
+        text = rex.capture(block)
+        lines = analyze(text)["lines"]
+        cur, tgt = find_menu(lines, want)
+        if cur is None or tgt is None:
+            return False, "could not find the selection cursor and the option %r on screen" % want
+        if cur == tgt:
+            return True, None
+        rex.key(block, "down" if tgt > cur else "up")
+        for _ in range(12):
+            time.sleep(0.15)
+            if rex.capture(block) != text:
+                break
+    return False, "the selection cursor never reached the option %r" % want
+
+
+def tail_of(lines, n):
+    return lines[-n:] if n > 0 else []
+
+
+# --------------------------------------------------------------------------
+# start
+# --------------------------------------------------------------------------
+def auth_status(claude_bin, cfg):
+    exe = shutil.which(claude_bin)
+    if not exe:
+        die("cannot find %r on PATH to check the login. Pass --claude-bin /abs/path/to/claude." % claude_bin, 3)
+    env = dict((k, v) for k, v in os.environ.items()
+               if not (k.startswith("CLAUDE") or k.startswith("ANTHROPIC_")))
+    env["CLAUDE_CONFIG_DIR"] = cfg
+    try:
+        p = subprocess.run([exe, "auth", "status", "--json"], env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+    except subprocess.TimeoutExpired:
+        die("`claude auth status --json` under %s did not return within 60s." % cfg, 3)
+    try:
+        d = json.loads(p.stdout.decode("utf-8", "replace"))
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        die("could not read the login state: `CLAUDE_CONFIG_DIR=%s claude auth status --json` "
+            "exited %d without JSON. Run it by hand to see why." % (cfg, p.returncode), 2)
+    if not d.get("loggedIn"):
+        die("not logged in under --config-dir %s (`claude auth status --json` reports loggedIn=false). "
+            "A human must log in there first; this tool never logs in." % cfg, 2)
+    reported = d.get("configDirectory")
+    if reported and os.path.realpath(reported) != cfg:
+        die("`claude auth status` reports config directory %s, not --config-dir %s. Refusing to start."
+            % (reported, cfg), 2)
+    return d
+
+
+def need_dir(path, flag):
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isdir(p):
+        die("%s %s does not exist or is not a directory." % (flag, path), 2)
+    return p
+
+
+def cmd_start(a, extra_after_dashes):
+    if not a.config_dir:
+        die("start needs --config-dir DIR: a separate Claude config directory that is already "
+            "logged in. The default ~/.claude is never used.", 2)
+    cfg_in = os.path.expanduser(a.config_dir)
+    if not os.path.isdir(cfg_in):
+        die("--config-dir %s does not exist or is not a directory. Create it and have a human "
+            "log in there first." % a.config_dir, 2)
+    cfg = os.path.realpath(cfg_in)
+    if cfg == os.path.realpath(os.path.expanduser("~/.claude")):
+        die("--config-dir %s resolves to the default config ~/.claude, which this tool never "
+            "uses. Pass a separate config directory." % a.config_dir, 2)
+    if not a.cwd:
+        die("start needs --cwd DIR, the folder Claude Code starts in.", 2)
+    if not a.model:
+        die("start needs --model ALIAS (for example haiku, sonnet, opus or a full model ID).", 2)
+    cwd = os.path.realpath(need_dir(a.cwd, "--cwd"))
+    plugin_dirs = [need_dir(p, "--plugin-dir") for p in a.plugin_dir]
+    add_dirs = [need_dir(p, "--add-dir") for p in a.add_dir]
+    envs = []
+    for e in a.env:
+        if "=" not in e or e.startswith("="):
+            die("--env %s is not NAME=VALUE." % e, 2)
+        if e.split("=", 1)[0] == "CLAUDE_CONFIG_DIR":
+            die("--env may not set CLAUDE_CONFIG_DIR; it always comes from --config-dir.", 2)
+        envs += ["--env", e]
+    label = a.label or os.path.basename(cwd) or "claude"
+
+    claude_cmd = [a.claude_bin]
+    for p in plugin_dirs:
+        claude_cmd += ["--plugin-dir", p]
+    claude_cmd += ["--strict-mcp-config", "--model", a.model]
+    for d in add_dirs:
+        claude_cmd += ["--add-dir", d]
+    claude_cmd += list(a.claude_arg) + list(extra_after_dashes)
+
+    env_args = ["--env", "CLAUDE_CONFIG_DIR=" + cfg] + envs
+    if a.rex_session:
+        rex_args = (["run", "-s", a.rex_session, "--keep-open", "--focus=false", "--label", label,
+                     "-c", cwd] + env_args + ["--json", "--"] + claude_cmd)
+    else:
+        rex_args = (["new", a.label_prefix + label, "--keep-open", "--json", "-c", cwd]
+                    + env_args + ["--"] + claude_cmd)
+
+    if a.dry_run:
+        out_json({
+            "dry_run": True,
+            "would_run": [
+                "CLAUDE_CONFIG_DIR=%s %s auth status --json   # must report loggedIn=true"
+                % (shlex.quote(cfg), shlex.quote(a.claude_bin)),
+                shlex.join([a.rex_bin] + rex_args),
+            ],
+            "then": "read the screen, pass the known start-up screens (trust: Yes; add-dir: Yes; "
+                    "fullscreen renderer: Not now; theme and security notes: Enter), wait for "
+                    "the input box",
+            "cwd": cwd,
+            "config_dir": cfg,
+        })
+        return 0
+
+    auth = auth_status(a.claude_bin, cfg)
+    rex = Rex(a.rex_bin)
+    rc, out, err = rex.call(rex_args)
+    try:
+        created = json.loads(out)
+    except ValueError:
+        created = {}
+    session_id = created.get("session_id")
+    block = None
+    if created.get("initial_windows"):
+        ids = created["initial_windows"][0].get("block_ids") or []
+        block = ids[0] if ids else None
+    if not block and created.get("block_ids"):
+        block = created["block_ids"][0]
+    if not block:
+        m = re.search(r"block:[0-9a-fA-F-]+", out)
+        block = m.group(0) if m else None
+    if not block:
+        die("Rex started the terminal but printed no block ID. Output was: %s" % out.strip()[:400], 3)
+    if not session_id:
+        rc2, out2, _ = rex.call(["block", "inspect", block, "--json"], check=False)
+        try:
+            session_id = json.loads(out2).get("session_id")
+        except ValueError:
+            session_id = None
+
+    base = {
+        "rex_session": session_id,
+        "block": block,
+        "cwd": cwd,
+        "config_dir": cfg,
+        "account_email": auth.get("email"),
+        "created_session": not a.rex_session,
+    }
+
+    def fail(reason, lines, passed):
+        info = dict(base)
+        info.update({"ready": False, "reason": reason, "screens_passed": passed,
+                     "tail": tail_of(lines, 40)})
+        out_json(info)
+        die("%s. The session is still there: answer with `%s key --block %s ...` and then "
+            "`wait-idle`, or end it with `%s stop --block %s%s`."
+            % (reason, PROG, block, PROG, block,
+               "" if a.rex_session else " --kill-session %s" % session_id), 3)
+
+    t0 = time.time()
+    passed = []
+    handled = {}
+    prev = None
+    same_since = t0
+    while True:
+        now = time.time()
+        st = rex.process(block)
+        an = observe(rex, block, check=False)
+        lines = an["lines"]
+        text = "\n".join(lines)
+        if st["exited"]:
+            fail("claude exited during start-up (exit status %s)" % st["exit_status"], lines, passed)
+        if text != prev:
+            prev = text
+            same_since = now
+        still = now - same_since
+        bottom = "\n".join(lines[-30:])
+        acted = False
+        if still >= 0.8 and an["kind"] not in ("idle", "working"):
+            for sid, marker, action, option in KNOWN_SCREENS:
+                if marker not in bottom:
+                    continue
+                limit = len(add_dirs) + 1 if sid == "add-dir" else 2
+                if handled.get(sid, 0) >= limit:
+                    fail("the %s screen is still showing after answering it %d times"
+                         % (sid, limit), lines, passed)
+                if action == "select":
+                    ok, why = select_option(rex, block, option)
+                    if not ok:
+                        fail("on the %s screen, %s" % (sid, why), lines, passed)
+                # Read once more: Enter goes only to the screen just identified.
+                ref = "\n".join(analyze(rex.capture(block, check=False) or "")["lines"][-30:])
+                if marker in ref:
+                    rex.key(block, "enter")
+                    handled[sid] = handled.get(sid, 0) + 1
+                    passed.append(sid)
+                    # Wait until that screen has changed (gone, or replaced by the
+                    # next one of its kind) before reading again.
+                    gone_by = time.time() + 10
+                    while time.time() < gone_by:
+                        time.sleep(0.3)
+                        t2 = rex.capture(block, check=False) or ""
+                        if squash("\n".join(analyze(t2)["lines"][-30:])) != squash(ref):
+                            break
+                prev = None
+                acted = True
+                break
+        if not acted:
+            if an["kind"] == "idle" and still >= 2.0:
+                version, model_line = parse_header(lines)
+                info = dict(base)
+                info.update({
+                    "model_shown": model_line.split(" · ")[0].strip() if model_line else None,
+                    "claude_code_version": version,
+                    "screens_passed": passed,
+                    "ready": True,
+                })
+                out_json(info)
+                return 0
+            if an["kind"] == "dialog" and still >= 4.0:
+                fail("an unrecognized dialog is showing at start-up", lines, passed)
+        if now - t0 >= a.timeout:
+            fail("the input box did not appear within %ss (last screen looked %s)"
+                 % (a.timeout, an["kind"]), lines, passed)
+        time.sleep(0.3)
+
+
+# --------------------------------------------------------------------------
+# send / key
+# --------------------------------------------------------------------------
+def split_pieces(text, size=TYPE_CHUNK):
+    """Cut text into pieces of at most `size` characters for typing. A piece ends
+    just after a space or newline when one lies in its second half, so a word
+    (or an @-token, which opens a suggestion list) is not left half-typed in the
+    pause between two writes."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        j = min(n, i + size)
+        if j < n:
+            k = max(text.rfind(" ", i, j), text.rfind("\n", i, j))
+            if k >= i + size // 2:
+                j = k + 1
+        out.append(text[i:j])
+        i = j
+    return out
+
+
+def load_prompt_file(path):
+    """Read a prompt file for `send --file`. Returns (text to type, bytes of
+    trailing whitespace that are not typed). Exits 2 on content that could not
+    arrive in the input box unchanged."""
+    shown = "standard input" if path == "-" else path
+    try:
+        if path == "-":
+            raw = sys.stdin.buffer.read()
+        else:
+            with open(os.path.expanduser(path), "rb") as f:
+                raw = f.read()
+    except OSError as e:
+        die("cannot read --file %s: %s" % (path, e.strerror or e), 2)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        die("%s is not valid UTF-8 (byte offset %d). Save it as UTF-8 text." % (shown, e.start), 2)
+    if text.startswith("﻿"):
+        die("%s starts with a byte-order mark (U+FEFF), which would be typed into the prompt. "
+            "Save it as UTF-8 without BOM." % shown, 2)
+    for idx, ch in enumerate(text):
+        o = ord(ch)
+        if ch == "\n" or not (o < 0x20 or o == 0x7f or 0x80 <= o <= 0x9f):
+            continue
+        where = "line %d, column %d" % (text.count("\n", 0, idx) + 1, idx - text.rfind("\n", 0, idx))
+        if ch == "\t":
+            die("%s holds a tab (%s). Claude Code's input box drops a typed tab (seen on 2.1.341), "
+                "so the text could not arrive unchanged. Replace tabs with spaces, for example "
+                "`expand -t 4 FILE`." % (shown, where), 2)
+        if ch == "\r":
+            die("%s holds a carriage return (%s). Convert its line endings to plain LF, for "
+                "example `tr -d '\\r' < FILE`." % (shown, where), 2)
+        die("%s holds control character U+%04X (%s). Only printable text and newlines can be "
+            "typed; remove it." % (shown, o, where), 2)
+    body = text.rstrip(" \n")
+    if not body:
+        die("%s is empty or holds only spaces and newlines; there is nothing to send." % shown, 2)
+    if body[-1].isspace() or body[-1] == "﻿":
+        die("%s ends with the whitespace character U+%04X. Claude Code drops whitespace at the end "
+            "of a prompt (seen for spaces and newlines), so the text might not arrive unchanged; "
+            "remove it." % (shown, ord(body[-1])), 2)
+    if body[0] == "!":
+        die("%s starts with \"!\". Typed first, that character switches Claude Code's input box "
+            "to shell mode (seen on 2.1.341) and the text would run as a shell command. Start the "
+            "file with something else." % shown, 2)
+    return body, len(raw) - len(body.encode("utf-8"))
+
+
+def cmd_send(a):
+    if (a.text is None) == (a.file is None):
+        die("send needs exactly one of TEXT (one line) or --file FILE (a file's content, which "
+            "may have many lines, as one message).", 2)
+    block = a.block
+    info = {}
+    if a.file is not None:
+        if a.no_check:
+            die("--no-check cannot be combined with --file: a multi-line message is typed only "
+                "into an input box that was read first.", 2)
+        text, dropped = load_prompt_file(a.file)
+        pieces = split_pieces(text)
+        info = {"lines": text.count("\n") + 1, "bytes": len(text.encode("utf-8")),
+                "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "trailing_whitespace_bytes_not_sent": dropped}
+    else:
+        text = a.text
+        pieces = None
+        if "\n" in text or "\r" in text:
+            die("TEXT contains a newline. Put the text in a file and send it with "
+                "`%s send --block B --file FILE`, which types all lines as one message." % PROG, 2)
+        if not text.strip():
+            die("TEXT is empty. To press Enter alone use `%s key --block B enter`." % PROG, 2)
+    if a.dry_run:
+        plan = [shlex.join([a.rex_bin, "capture", "-b", block, "--trim"]) + "   # check the input box is showing"]
+        if pieces is None:
+            plan.append(shlex.join([a.rex_bin, "send", "-b", block, "--", text]))
+        else:
+            plan.append("%s   # %d time(s), %.0f ms apart: the text on stdin in pieces of at most %d "
+                        "characters, newlines as raw line feeds; the screen is read after the first piece"
+                        % (shlex.join([a.rex_bin, "send", "-b", block]), len(pieces), TYPE_GAP * 1000, TYPE_CHUNK))
+            plan.append(shlex.join([a.rex_bin, "capture", "-b", block, "--trim"])
+                        + "   # the input box must show the whole text before Enter")
+        plan.append(shlex.join([a.rex_bin, "send-key", "-b", block, "enter"]))
+        res = {"dry_run": True, "would_run": plan}
+        res.update(info)
+        out_json(res)
+        return 0
+    rex = Rex(a.rex_bin)
+    if a.no_check:
+        rex.type_text(block, text)
+        time.sleep(0.5)
+        rex.key(block, "enter")
+        out_json({"sent": True, "submitted": None})
+        return 0
+
+    st = rex.process(block)
+    if st["exited"]:
+        die("the program in block %s has %s; nothing was typed."
+            % (block, "gone (block not found)" if st["gone"] else
+               "exited (status %s)" % st["exit_status"]), 3)
+    an = observe(rex, block)
+    if an["box_text"] is None or an["kind"] == "dialog":
+        die("block %s is not showing the Claude Code input box (screen looks like: %s%s); nothing "
+            "was typed. Read it with `%s screen --block %s`, answer a dialog with `key`, or pass "
+            "--no-check to type anyway." % (block, an["kind"],
+                                            ", " + ", ".join(an["markers"]) if an["markers"] else "",
+                                            PROG, block), 3)
+    # A message typed while a turn runs is queued, and Claude Code hands it to the
+    # model inside a system-reminder within that turn ("absorbed_mid_turn" in the
+    # log), not as a user turn of its own.
+    if an["kind"] == "working":
+        if pieces is not None:
+            die("a turn is running in block %s; nothing was typed. A message sent now would be "
+                "queued and reach the model inside a system-reminder within the running turn, "
+                "not as one user message of its own. Wait with `%s wait-idle --block %s`, then "
+                "send the file." % (block, PROG, block), 3)
+        info["queued"] = True
+    if an["box_text"]:
+        # A dimmed hint or suggested prompt vanishes on typing; real text would not.
+        # "empty" with text in the box means typed text whose first line is blank.
+        if rex.box_kind(block) in ("text", "empty"):
+            die("the input box of block %s already holds text (%r); nothing was typed. One "
+                "`%s key --block %s ctrl+c` clears it (a second press within a few seconds would "
+                "exit Claude Code), then send again." % (block, trunc(an["box_text"], 80), PROG, block), 3)
+    want = squash(text)
+    recover = ("Enter was not pressed. Read the screen with `%s screen --block %s`. One `key ctrl+c` "
+               "clears the box; if the box then shows `!` in place of `❯` (shell mode), `key "
+               "escape` leaves it." % (PROG, block))
+    if pieces is None:
+        rex.type_text(block, text)
+    else:
+        # Type the first piece and read the screen before the rest: if that piece
+        # did not land in the input box as text (a first character that switches
+        # the box to another mode, a dialog that opened), nothing more is typed.
+        rex.type_raw(block, pieces[0])
+        first = squash(pieces[0])
+        landed = False
+        deadline = time.time() + 4
+        while time.time() < deadline:
+            time.sleep(0.15)
+            an = analyze(rex.capture(block))
+            got = squash(an["box_text"]) if an["box_text"] is not None else None
+            if got is not None and got == first:
+                landed = True
+                break
+        if not landed:
+            die("after the first %d characters of the file the input box of block %s %s; the "
+                "other %d characters were not typed. %s"
+                % (len(pieces[0]), block,
+                   "is not on screen (screen looks like: %s)" % an["kind"] if an["box_text"] is None
+                   else "shows %r, not those characters" % trunc(an["box_text"], 100),
+                   len(text) - len(pieces[0]), recover), 3)
+        for piece in pieces[1:]:
+            time.sleep(TYPE_GAP)
+            rex.type_raw(block, piece)
+
+    # Press Enter only once the input box shows exactly the typed text.
+    shown = False
+    patience = 6 + len(text) / 1000.0
+    deadline = time.time() + patience
+    while time.time() < deadline:
+        time.sleep(0.2)
+        an = analyze(rex.capture(block))
+        if an["box_text"] is not None and squash(an["box_text"]) == want:
+            shown = True
+            break
+    if not shown:
+        if an["box_text"] is None:
+            die("the input box is not on screen after typing into block %s (screen looks like: "
+                "%s). %s" % (block, an["kind"], recover), 3)
+        if PASTE_FOLD_RE.search(an["box_text"]):
+            die("Claude Code folded part of the typed text into %s in the input box of block %s, "
+                "which would reach the model wrapped in <pasted_content> tags and not as typed. "
+                "%s Then send again." % (PASTE_FOLD_RE.search(an["box_text"]).group(0), block, recover), 3)
+        die("the input box of block %s does not show exactly the typed text after %ds (it shows "
+            "%r). %s" % (block, patience, trunc(an["box_text"], 120), recover), 3)
+    rex.key(block, "enter")
+
+    # Submitted means the box let go of the text: it is gone, empty, or back to a
+    # dimmed suggestion. A box that still holds real text (for example because
+    # Enter accepted an @-file suggestion instead) is not submitted.
+    submitted = False
+    deadline = time.time() + 6
+    while time.time() < deadline:
+        time.sleep(0.25)
+        if rex.process(block)["exited"]:
+            submitted = True
+            break
+        an = analyze(rex.capture(block, check=False) or "")
+        if not an["box_text"]:
+            submitted = True
+            break
+        if squash(an["box_text"]) != want and rex.box_kind(block) in ("placeholder", "empty"):
+            submitted = True
+            break
+    res = {"sent": True, "submitted": submitted}
+    res.update(info)
+    out_json(res)
+    if not submitted:
+        die("Enter was pressed but the input box of block %s still holds text after 6s (%r). "
+            "Read the screen with `%s screen --block %s` before pressing anything else."
+            % (block, trunc(an["box_text"], 120), PROG, block), 3)
+    return 0
+
+
+def cmd_key(a):
+    if a.dry_run:
+        out_json({"dry_run": True, "would_run": [
+            shlex.join([a.rex_bin, "send-key", "-b", a.block] + a.keys)]})
+        return 0
+    Rex(a.rex_bin).call(["send-key", "-b", a.block] + a.keys)
+    out_json({"sent": True, "keys": a.keys})
+    return 0
+
+
+# --------------------------------------------------------------------------
+# wait-idle / screen
+# --------------------------------------------------------------------------
+def cmd_wait_idle(a):
+    rex = Rex(a.rex_bin)
+    block = a.block
+    t0 = time.time()
+    last_sig = None
+    last_change = t0
+    first = True
+    while True:
+        now = time.time()
+        st = rex.process(block)
+        an = observe(rex, block, check=False)
+        if not an["captured"] and first:
+            die("cannot read block %s. Check the ID with `rex block ls`; the block may be "
+                "closed or its session killed." % block, 3)
+        first = False
+
+        def result(state, extra=None):
+            r = {"state": state, "seconds": round(time.time() - t0, 1), "markers": an["markers"]}
+            if an.get("status"):
+                r["program_status"] = an["status"]
+            if state == "idle" and an["box_text"]:
+                # Say whether the box text is a dimmed suggestion or really typed.
+                r["input_box"] = {"text": trunc(an["box_text"], 200), "kind": rex.box_kind(block)}
+            if an.get("background"):
+                r["background_work"] = an["background"]
+            if extra:
+                r.update(extra)
+            r["tail"] = tail_of(an["lines"], a.tail)
+            out_json(r)
+            return 4 if state == "timeout" else 0
+
+        if st["exited"]:
+            extra = {"exit_status": st["exit_status"]}
+            if st["gone"]:
+                extra["note"] = "the block no longer exists"
+            return result("exited", extra)
+        sig = (an["kind"], an["stab"])
+        if sig != last_sig:
+            last_sig = sig
+            last_change = now
+        held = now - last_change
+        if held >= a.stable:
+            if an["kind"] == "idle" and (a.ignore_background or not an["background"]):
+                return result("idle")
+            if an["kind"] == "dialog":
+                return result("dialog")
+            if an["kind"] == "unknown":
+                an["markers"].append("unrecognized-screen")
+                return result("dialog")
+        if now - t0 >= a.timeout:
+            extra = {"last_seen": an["kind"]}
+            if an["kind"] == "idle" and an["background"]:
+                extra["hint"] = ("the input box is free but background work is still running; "
+                                 "pass --ignore-background to accept that as idle")
+            return result("timeout", extra)
+        time.sleep(POLL)
+
+
+def cmd_screen(a):
+    rex = Rex(a.rex_bin)
+    text = rex.capture(a.block)
+    lines = analyze(text)["lines"]
+    if not a.all:
+        lines = tail_of(lines, a.lines)
+    body = "\n".join(lines) + ("\n" if lines else "")
+    if a.out:
+        path = os.path.abspath(os.path.expanduser(a.out))
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(body)
+        except OSError as e:
+            die("cannot write --out %s: %s" % (a.out, e), 3)
+        out_json({"out": path, "lines": len(lines)})
+    else:
+        sys.stdout.write(body)
+    return 0
+
+
+# --------------------------------------------------------------------------
+# stop
+# --------------------------------------------------------------------------
+def wait_exit(rex, block, seconds):
+    deadline = time.time() + seconds
+    while True:
+        st = rex.process(block)
+        if st["exited"]:
+            return st
+        if time.time() >= deadline:
+            return st
+        time.sleep(0.3)
+
+
+def cmd_stop(a):
+    block = a.block
+    if a.dry_run:
+        plan = [
+            shlex.join([a.rex_bin, "block", "call", "-b", block, "process"]) + "   # already exited?",
+            shlex.join([a.rex_bin, "send-key", "-b", block, "escape"]) + "   # only if a turn is running or a dialog is up",
+            shlex.join([a.rex_bin, "send", "-b", block, "--", "/exit"]),
+            shlex.join([a.rex_bin, "send-key", "-b", block, "enter"]),
+            "wait up to %ss for the program to exit" % a.wait,
+            shlex.join([a.rex_bin, "send-key", "-b", block, "ctrl+c"]) + "   # twice, only if still running",
+        ]
+        if a.kill_session:
+            plan.append(shlex.join([a.rex_bin, "kill", a.kill_session])
+                        + "   # only if the block belongs to that session")
+        out_json({"dry_run": True, "would_run": plan})
+        return 0
+    rex = Rex(a.rex_bin)
+
+    kill_id = None
+    if a.kill_session:
+        rc, out, err = rex.call(["session", "inspect", a.kill_session, "--json"], check=False)
+        try:
+            kill_id = json.loads(out).get("session_id") if rc == 0 else None
+        except ValueError:
+            kill_id = None
+        if not kill_id:
+            die("--kill-session %s: no such Rex session (%s). List sessions with `rex ls`. "
+                "Nothing was stopped." % (a.kill_session, err.strip() or "not found"), 2)
+        rc, out, err = rex.call(["block", "inspect", block, "--json"], check=False)
+        try:
+            owner = json.loads(out).get("session_id") if rc == 0 else None
+        except ValueError:
+            owner = None
+        if owner != kill_id:
+            die("block %s belongs to %s, not to --kill-session %s (%s); refusing to kill another "
+                "session. Nothing was stopped." % (block, owner or "no session Rex can find",
+                                                   a.kill_session, kill_id), 2)
+
+    result = {"exited": False, "exit_status": None, "method": None, "interrupted": False}
+    st = rex.process(block)
+    if st["gone"]:
+        die("block %s not found in Rex; nothing to stop. Check the ID with `rex block ls`." % block, 3)
+    if st["exited"]:
+        result.update({"exited": True, "exit_status": st["exit_status"], "method": "already-exited"})
+    else:
+        an = observe(rex, block)
+        # 1. Interrupt a running turn or dismiss a dialog, checking the screen each time.
+        presses = 0
+        while an["kind"] in ("working", "dialog") and presses < 3:
+            rex.key(block, "escape")
+            presses += 1
+            result["interrupted"] = True
+            deadline = time.time() + 8
+            calm = 0
+            while time.time() < deadline:
+                time.sleep(0.4)
+                an = observe(rex, block)
+                calm = calm + 1 if an["kind"] == "idle" else 0
+                if calm >= 2:
+                    break
+        # 2. /exit at the input box, pressed only when the box holds exactly that.
+        if an["kind"] == "idle" and not (an["box_text"] and rex.box_kind(block) == "text"):
+            rex.call(["send", "-b", block, "--", "/exit"])
+            ok = False
+            deadline = time.time() + 4
+            while time.time() < deadline:
+                time.sleep(0.2)
+                an = analyze(rex.capture(block))
+                if an["box_text"] is not None and squash(an["box_text"]) == "/exit":
+                    ok = True
+                    break
+            if ok:
+                rex.key(block, "enter")
+                # With a background shell running, /exit first asks "Background work
+                # is running": choose "Exit and stop tasks", read off the screen.
+                deadline = time.time() + a.wait
+                tries = 0
+                while True:
+                    st = rex.process(block)
+                    if st["exited"] or time.time() >= deadline:
+                        break
+                    if tries < 3 and "stopped_background_work" not in result:
+                        lines = analyze(rex.capture(block, check=False) or "")["lines"]
+                        if EXIT_CONFIRM_MARK in "\n".join(lines[-20:]):
+                            tries += 1
+                            found, _why = select_option(rex, block, EXIT_CONFIRM_OPTION)
+                            if found:
+                                rex.key(block, "enter")
+                                result["stopped_background_work"] = True
+                    time.sleep(0.3)
+                if st["exited"]:
+                    result.update({"exited": True, "exit_status": st["exit_status"], "method": "/exit"})
+        # 3. Fall back to ctrl+c twice: the first press clears the box or interrupts
+        #    and shows "ctrl+c again to exit", the second exits. One more pair only
+        #    if the program is still running 4s after the first pair.
+        if not result["exited"]:
+            st = rex.process(block)
+            if st["exited"]:        # escape on a start-up dialog already ended it
+                result.update({"exited": True, "exit_status": st["exit_status"], "method": "escape"})
+        if not result["exited"]:
+            for pause in (0.6, 4.0, 0.6, 6.0):
+                rex.key(block, "ctrl+c")
+                st = wait_exit(rex, block, pause)
+                if st["exited"]:
+                    break
+            if st["exited"]:
+                result.update({"exited": True, "exit_status": st["exit_status"], "method": "ctrl+c"})
+
+    text = rex.capture(block, check=False) or ""
+    m = None
+    for m in RESUME_RE.finditer(text):
+        pass
+    result["resume_id"] = m.group(1) if m else None
+    if not result["exited"]:
+        result["tail"] = tail_of(analyze(text)["lines"], 30)
+    if kill_id:
+        rex.call(["kill", kill_id])
+        result["killed_session"] = kill_id
+    out_json(result)
+    if not result["exited"] and not kill_id:
+        die("the program in block %s is still running after /exit and ctrl+c. Read the screen "
+            "with `%s screen --block %s`, or end its Rex session with --kill-session."
+            % (block, PROG, block), 3)
+    return 0
+
+
+# --------------------------------------------------------------------------
+# transcript / summary
+# --------------------------------------------------------------------------
+def count_lines(path):
+    n = 0
+    try:
+        with open(path, "rb") as f:
+            for _ in f:
+                n += 1
+    except OSError:
+        return None
+    return n
+
+
+def file_info(path):
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        mt = 0
+    return {
+        "path": path,
+        "mtime": datetime.datetime.fromtimestamp(mt).astimezone().isoformat(timespec="seconds"),
+        "lines": count_lines(path),
+    }, mt
+
+
+def path_within(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def scan_log(path, root=None, strict=False):
+    """One pass over a session log: (lines, cwd_values, belongs).
+
+    cwd_values are the distinct top-level "cwd" values in order. `belongs` says
+    whether the log is a session of working directory `root`, judged from those
+    values and never from the folder name alone:
+      root None      always True.
+      strict False   the log sits in the folder named exactly for root: True
+                     unless it has cwd values and none is root or beneath it
+                     (another path that encodes to the same folder name).
+      strict True    the log sits in a folder whose name only starts like
+                     root's: True when its first cwd value is root (the session
+                     started there and moved), or every value is root or
+                     beneath it. Reading stops at the value that rules it out,
+                     and `lines` is then None.
+    """
+    lines = 0
+    cwds = []
+    started_here = False
+    try:
+        with open(path, "rb") as f:
+            for raw in f:
+                lines += 1
+                if b'"cwd"' not in raw:
+                    continue
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    continue
+                c = d.get("cwd") if isinstance(d, dict) else None
+                if not isinstance(c, str) or c in cwds:
+                    continue
+                if not cwds and c == root:
+                    started_here = True
+                cwds.append(c)
+                if strict and not started_here and not path_within(c, root):
+                    return None, cwds, False
+    except OSError:
+        return None, cwds, root is None or not strict
+    if root is None:
+        return lines, cwds, True
+    if strict:
+        return lines, cwds, bool(cwds)
+    return lines, cwds, (not cwds) or any(path_within(c, root) for c in cwds)
+
+
+def sidechain_logs(session_dirs):
+    """Subagent logs under the given <session_id>/ folders, oldest first."""
+    side = []
+    for sdir in session_dirs:
+        for root, _dirs, files in os.walk(sdir):
+            for fn in files:
+                if not fn.endswith(".jsonl"):
+                    continue
+                sp = os.path.join(root, fn)
+                sinfo, smt = file_info(sp)
+                meta_path = sp[:-len(".jsonl")] + ".meta.json"
+                if os.path.isfile(meta_path):
+                    try:
+                        with open(meta_path, encoding="utf-8") as f:
+                            meta = json.load(f)
+                        for k, name in (("agentType", "agent_type"), ("description", "description"),
+                                        ("model", "model")):
+                            if isinstance(meta, dict) and meta.get(k):
+                                sinfo[name] = trunc(meta[k])
+                    except (OSError, ValueError):
+                        pass
+                side.append((smt, sinfo))
+    side.sort(key=lambda x: x[0])
+    return [s for _mt, s in side]
+
+
+def log_entry(path, lines, cwds, folders):
+    """One row of `transcript` output. `folders` are the project folders in which
+    a <session_id>/ folder with subagent logs may sit (it was seen next to the
+    log; whether it follows a log that moves is not known, so all are checked)."""
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        mt = 0
+    sid = os.path.basename(path)[:-len(".jsonl")]
+    session_dirs = [os.path.join(d, sid) for d in folders if os.path.isdir(os.path.join(d, sid))]
+    return mt, {
+        "path": path,
+        "session_id": sid,
+        "project_dir": os.path.dirname(path),
+        "mtime": datetime.datetime.fromtimestamp(mt).astimezone().isoformat(timespec="seconds"),
+        "lines": lines,
+        "cwd_values": cwds,
+        "sidechains": sidechain_logs(session_dirs),
+    }
+
+
+def project_folders(projects):
+    try:
+        names = sorted(os.listdir(projects))
+    except OSError:
+        return []
+    return [os.path.join(projects, n) for n in names if os.path.isdir(os.path.join(projects, n))]
+
+
+def cmd_transcript(a):
+    cfg = os.path.realpath(os.path.expanduser(a.config_dir))
+    if not os.path.isdir(cfg):
+        die("--config-dir %s does not exist or is not a directory." % a.config_dir, 2)
+    if bool(a.cwd) == bool(a.session_id):
+        die("transcript needs exactly one of --cwd DIR (the logs of a working directory) or "
+            "--session-id ID (one session's log, wherever it is).", 2)
+    projects = os.path.join(cfg, "projects")
+    rows = []
+
+    if a.session_id:
+        sid = a.session_id.strip()
+        if sid.endswith(".jsonl"):
+            sid = sid[:-len(".jsonl")]
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", sid):
+            die("--session-id %r is not a session ID. Pass the log's file name without .jsonl, "
+                "for example the \"resume_id\" that `%s stop` prints." % (a.session_id, PROG), 2)
+        folders = project_folders(projects)
+        for d in folders:
+            path = os.path.join(d, sid + ".jsonl")
+            if os.path.isfile(path):
+                lines, cwds, _ = scan_log(path)
+                rows.append(log_entry(path, lines, cwds, folders))
+        if not rows:
+            sys.stderr.write("%s: no log named %s.jsonl in any of the %d folder(s) under %s. Check "
+                             "the ID and the --config-dir the session ran with.\n"
+                             % (PROG, sid, len(folders), projects))
+    else:
+        cwd = os.path.realpath(os.path.expanduser(a.cwd))
+        enc = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+        exact = os.path.join(projects, enc)
+        # A path beneath cwd encodes to enc + "-" + more, but so does a sibling
+        # such as <cwd>-b, so logs in these folders are confirmed from inside.
+        folders = [d for d in project_folders(projects)
+                   if d == exact or os.path.basename(d).startswith(enc + "-")]
+        foreign = 0
+        for d in folders:
+            for name in sorted(os.listdir(d)):
+                path = os.path.join(d, name)
+                if not name.endswith(".jsonl") or not os.path.isfile(path):
+                    continue
+                lines, cwds, belongs = scan_log(path, root=cwd, strict=(d != exact))
+                if belongs:
+                    rows.append(log_entry(path, lines, cwds, folders))
+                elif d == exact:
+                    foreign += 1
+        if foreign:
+            sys.stderr.write("%s: left out %d log(s) in %s that never ran in %s (another path "
+                             "encodes to the same folder name).\n" % (PROG, foreign, exact, cwd))
+        if not rows:
+            sys.stderr.write("%s: no session logs for %s. Looked in %s%s and in %d other folder(s) "
+                             "named %s-*. If the session moved outside that directory, find it "
+                             "with --session-id ID.\n"
+                             % (PROG, cwd, exact, "" if os.path.isdir(exact) else " (missing)",
+                                len([d for d in folders if d != exact]), enc))
+    rows.sort(key=lambda x: x[0])
+    out_json([r for _mt, r in rows])
+    return 0
+
+
+FILE_TOOLS = ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit")
+COMMAND_NAME_RE = re.compile(r"<command-name>(.*?)</command-name>", re.S)
+COMMAND_ARGS_RE = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+
+
+def describe_call(item):
+    name = item.get("name")
+    inp = item.get("input") if isinstance(item.get("input"), dict) else {}
+    out = {"name": name}
+    if name == "Skill":
+        out["skill"] = trunc(inp.get("skill"))
+        if inp.get("args"):
+            out["args"] = trunc(inp.get("args"))
+    elif name == "Bash":
+        out["command"] = trunc(inp.get("command"))
+    elif name in FILE_TOOLS:
+        out["file_path"] = trunc(inp.get("file_path") or inp.get("notebook_path"))
+    elif name in ("Agent", "Task"):
+        out["subagent_type"] = trunc(inp.get("subagent_type"))
+        out["description"] = trunc(inp.get("description"))
+    elif name == "AskUserQuestion":
+        qs = inp.get("questions") if isinstance(inp.get("questions"), list) else []
+        out["questions"] = [trunc(q.get("question")) for q in qs if isinstance(q, dict)]
+    elif name in ("EnterWorktree", "ExitWorktree"):
+        # Input seen: {"name": "<worktree name>"}; the path, or the error, is in the result.
+        out["worktree"] = dict((k, trunc(v)) for k, v in inp.items())
+    elif inp:
+        out["input"] = trunc(json.dumps(inp, ensure_ascii=False))
+    return out
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(c.get("text", "") for c in content
+                         if isinstance(c, dict) and c.get("type") == "text")
+    return ""
+
+
+def cmd_summary(a):
+    path = os.path.expanduser(a.transcript)
+    if not os.path.isfile(path):
+        die("no transcript file at %s. List the logs with `%s transcript --config-dir DIR --cwd DIR` "
+            "(or --session-id ID)." % (a.transcript, PROG), 2)
+    models = {}
+    seen_msgs = set()
+    calls, skills, connectors, cwds, versions = [], [], [], [], []
+    # Typed prompts carry origin.kind "human" (2.1.341). Injected user lines carry
+    # another kind (task-notification) and are left out. Lines with no origin at
+    # all are used only when the log has no human-origin line (a subagent log).
+    human_prompts, other_prompts = [], []
+    human_digests, other_digests = [], []
+    queued_at = []
+    slash_commands = []
+    interruptions = 0
+    worktree_calls = {}
+    bootstrap = False
+    last_text = None
+    bad = 0
+    total = 0
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for raw in f:
+            raw = raw.strip()
+            if not raw:
+                continue
+            total += 1
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                bad += 1
+                continue
+            if not isinstance(d, dict):
+                continue
+            c = d.get("cwd")
+            if isinstance(c, str) and c not in cwds:
+                cwds.append(c)
+            v = d.get("version")
+            if isinstance(v, str) and v not in versions:
+                versions.append(v)
+            t = d.get("type")
+            msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+            if t == "assistant":
+                model = msg.get("model")
+                mid = msg.get("id") or d.get("uuid")
+                if model and (model, mid) not in seen_msgs:
+                    seen_msgs.add((model, mid))
+                    models[model] = models.get(model, 0) + 1
+                for item in msg.get("content") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("type") == "text" and (item.get("text") or "").strip():
+                        last_text = item["text"]
+                    elif item.get("type") == "tool_use":
+                        call = describe_call(item)
+                        calls.append(call)
+                        if item.get("name") == "Skill" and isinstance(item.get("input"), dict):
+                            skills.append(item["input"].get("skill"))
+                        if item.get("name") in ("EnterWorktree", "ExitWorktree"):
+                            worktree_calls[item.get("id")] = call
+            elif t == "user":
+                content = msg.get("content")
+                if isinstance(content, list):
+                    for item in content:
+                        if (isinstance(item, dict) and item.get("type") == "tool_result"
+                                and item.get("tool_use_id") in worktree_calls):
+                            worktree_calls[item["tool_use_id"]]["result"] = trunc(text_of(item.get("content")))
+                    if any(isinstance(i, dict) and i.get("type") == "tool_result" for i in content):
+                        continue
+                if d.get("isMeta"):
+                    continue
+                logged = text_of(content)
+                txt = logged.strip()
+                if not txt:
+                    continue
+                if txt.startswith("[Request interrupted by user"):
+                    interruptions += 1
+                    continue
+                # Digest of the prompt exactly as logged, to compare with what
+                # `send --file` says it typed.
+                logged_bytes = logged.encode("utf-8", "surrogatepass")
+                digest = {"bytes": len(logged_bytes), "lines": logged.count("\n") + 1,
+                          "sha256": hashlib.sha256(logged_bytes).hexdigest()}
+                # A typed slash command is logged as <command-name>/x</command-name>
+                # plus <command-args>; show it the way it was typed.
+                m = COMMAND_NAME_RE.search(txt)
+                if m:
+                    args = COMMAND_ARGS_RE.search(txt)
+                    txt = (m.group(1) + " " + (args.group(1) if args else "")).strip()
+                    slash_commands.append(m.group(1))
+                origin = d.get("origin")
+                kind = origin.get("kind") if isinstance(origin, dict) else None
+                if kind == "human":
+                    human_prompts.append(trunc(txt, 2000))
+                    human_digests.append(digest)
+                elif kind is None:
+                    other_prompts.append(trunc(txt, 2000))
+                    other_digests.append(digest)
+            elif t == "attachment":
+                att = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+                at = att.get("type")
+                if at == "queued_command":
+                    # A prompt typed while a turn was running. It has no user line:
+                    # Claude Code gave it to the model inside a system-reminder.
+                    origin = att.get("origin")
+                    logged = att.get("prompt")
+                    if (isinstance(logged, str) and logged.strip()
+                            and isinstance(origin, dict) and origin.get("kind") == "human"):
+                        logged_bytes = logged.encode("utf-8", "surrogatepass")
+                        queued_at.append(len(human_prompts))
+                        human_prompts.append(trunc(logged.strip(), 2000))
+                        human_digests.append({"bytes": len(logged_bytes), "lines": logged.count("\n") + 1,
+                                              "sha256": hashlib.sha256(logged_bytes).hexdigest()})
+                elif at == "hook_additional_context":
+                    ev = "%s %s" % (att.get("hookEvent") or "", att.get("hookName") or "")
+                    body = att.get("content")
+                    body = "\n".join(str(x) for x in body) if isinstance(body, list) else str(body or "")
+                    if "SessionStart" in ev and a.bootstrap_marker in body:
+                        bootstrap = True
+                elif at == "mcp_instructions_delta":
+                    for nm in att.get("addedNames") or []:
+                        if nm not in connectors:
+                            connectors.append(nm)
+    tail = last_text
+    if tail and len(tail) > 1500:
+        tail = "…" + tail[-1500:]
+    res = {
+        "transcript": path,
+        "lines": total,
+        "models": models,
+        "user_prompts": human_prompts if human_prompts else other_prompts,
+        "user_prompt_digests": human_digests if human_prompts else other_digests,
+        "tool_calls": calls,
+        "skills_invoked": skills,
+        "slash_commands": slash_commands,
+        "bootstrap_present": bootstrap,
+        "connectors": connectors,
+        "assistant_text_tail": tail,
+        "claude_code_version": versions[-1] if versions else None,
+        "cwd_values": cwds,
+    }
+    if queued_at and human_prompts:
+        res["user_prompts_queued"] = queued_at
+    if interruptions:
+        res["interruptions"] = interruptions
+    if len(versions) > 1:
+        res["claude_code_versions_seen"] = versions
+    if bad:
+        res["unparsed_lines"] = bad
+    out_json(res)
+    return 0
+
+
+# --------------------------------------------------------------------------
+# render: one session log as an ordered, readable conversation
+#
+# What a log holds, read off 136 real Claude Code 2.1.341 logs (83 sessions,
+# 53 subagents):
+#   - The conversation is the "user", "assistant", "attachment" and "system"
+#     lines. Each has a "uuid" (never repeated within a log), a "parentUuid"
+#     (always an earlier line), a "timestamp" and "isSidechain". Every other
+#     line type is bookkeeping and has no uuid.
+#   - One assistant message is several lines, one content block each
+#     (thinking, text, tool_use), sharing "message.id".
+#   - The same thing is stored more than once, and only the first of each pair
+#     below is read here:
+#       tool call    assistant line "message.content[].input"; again in the
+#                    same line's "wireToolInputs" (the model's own text, which
+#                    can differ: see render_wire_difference); again in
+#                    "api-request-blob" lines (the request sent to the API).
+#       tool result  user line "message.content[]" tool_result; again in the
+#                    same line's "toolUseResult" (structured); again in
+#                    "api-request-blob" lines.
+#       notification user line or queued_command attachment; again as the
+#                    "content" of "queue-operation" lines (enqueue, remove).
+#       hook context "hook_additional_context" attachment; again as the raw
+#                    stdout in a "hook_success" attachment.
+#       attachment   "rendered" (the text the model was shown); again as the
+#                    attachment's own fields.
+# --------------------------------------------------------------------------
+RENDER_CONVERSATION_TYPES = ("user", "assistant", "attachment", "system")
+RENDER_WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+# Attachments that are bookkeeping when they carry no "rendered" text.
+RENDER_SILENT_ATTACHMENTS = ("hook_success", "credential_org", "prompt_snapshot", "command_permissions",
+                             "deferred_tools_record", "session_cron_carry")
+RENDER_SIZED_KEYS = ("content", "old_string", "new_string", "new_source", "new_strings", "prompt", "message")
+RENDER_HUMAN_VIEW_TOOLS = ("AskUserQuestion", "SubagentHandback")
+TOOL_USE_ID_RE = re.compile(r"<tool-use-id>(.*?)</tool-use-id>", re.S)
+REMINDER_OPEN_RE = re.compile(r"\s*<system-reminder>\n?")
+REMINDER_CLOSE_RE = re.compile(r"\n?</system-reminder>\s*$")
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# Used only for logs that do not label where a prompt came from (no "origin").
+UNLABELLED_INJECTED_RE = re.compile(r"\s*(<system-reminder>|<local-command-|<bash-|<task-notification>|"
+                                    r"Caveat: The messages below)")
+
+
+class Redactor(object):
+    """Literal FROM -> TO replacement on every string of a JSON value."""
+
+    def __init__(self, pairs):
+        self.pairs = pairs
+        self.counts = [0] * len(pairs)
+        self.counting = False
+
+    def text(self, s):
+        for i, (src, dst) in enumerate(self.pairs):
+            if src in s:
+                if self.counting:
+                    self.counts[i] += s.count(src)
+                s = s.replace(src, dst)
+        return s
+
+    def deep(self, v):
+        if not self.pairs:
+            return v
+        if isinstance(v, str):
+            return self.text(v)
+        if isinstance(v, list):
+            return [self.deep(x) for x in v]
+        if isinstance(v, dict):
+            return dict((self.text(k) if isinstance(k, str) else k, self.deep(x)) for k, x in v.items())
+        return v
+
+    def leak(self, v):
+        """The first FROM still present in a string of v, or None."""
+        if isinstance(v, str):
+            for src, _dst in self.pairs:
+                if src in v:
+                    return src
+            return None
+        if isinstance(v, list):
+            v = dict(enumerate(v))
+        if isinstance(v, dict):
+            for k, x in v.items():
+                hit = self.leak(x) or (self.leak(k) if isinstance(k, str) else None)
+                if hit:
+                    return hit
+        return None
+
+
+def clip(s, n):
+    """(text shown, total length, was it cut). n of 0 or less means no cut."""
+    if s is None:
+        s = ""
+    if not isinstance(s, str):
+        s = json.dumps(s, ensure_ascii=False)
+    if n and n > 0 and len(s) > n:
+        return s[:n], len(s), True
+    return s, len(s), False
+
+
+def ts_ms(ts):
+    try:
+        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp() * 1000.0
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def digest_of(logged):
+    b = logged.encode("utf-8", "surrogatepass")
+    return {"bytes": len(b), "lines": logged.count("\n") + 1, "sha256": hashlib.sha256(b).hexdigest()}
+
+
+def origin_kind(holder):
+    o = holder.get("origin") if isinstance(holder, dict) else None
+    return o.get("kind") if isinstance(o, dict) else None
+
+
+def is_typed_prompt(d):
+    """True for a line that carries a prompt the person typed, judged from its labels."""
+    t = d.get("type")
+    if t == "user":
+        return origin_kind(d) == "human" and not d.get("isMeta")
+    if t == "attachment":
+        att = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+        return att.get("type") == "queued_command" and origin_kind(att) == "human"
+    return False
+
+
+def user_text_parts(content):
+    """(text, other item types) of what a user line holds besides tool results."""
+    if isinstance(content, str):
+        return content, []
+    texts, others = [], []
+    for c in content if isinstance(content, list) else []:
+        if not isinstance(c, dict):
+            continue
+        if c.get("type") == "text":
+            texts.append(c.get("text") or "")
+        elif c.get("type") != "tool_result":
+            others.append(c.get("type"))
+    return ("\n".join(texts) if texts else None), others
+
+
+def result_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for c in content:
+            if not isinstance(c, dict):
+                parts.append(str(c))
+            elif c.get("type") == "text":
+                parts.append(c.get("text") or "")
+            elif c.get("type") == "tool_reference":
+                parts.append("[tool_reference: %s]" % c.get("tool_name"))
+            else:
+                parts.append("[%s]" % c.get("type"))
+        return "\n".join(parts)
+    if content is None:
+        return ""
+    return json.dumps(content, ensure_ascii=False)
+
+
+def render_load(path, red):
+    """Read the log once: conversation rows (first copy of each uuid) plus what was seen on the way."""
+    info = {"log_lines": 0, "unparsed": 0, "bookkeeping": {}, "dup_uuid": 0, "title": None,
+            "permission_modes": [], "worktree": None, "session_ids": [], "versions": [],
+            "blob_tool_use": 0, "blob_tool_result": 0, "queue_contents": 0}
+    rows, seen = [], set()
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for ln, raw in enumerate(f, 1):
+            raw = raw.strip()
+            if not raw:
+                continue
+            info["log_lines"] += 1
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                info["unparsed"] += 1
+                continue
+            if not isinstance(d, dict):
+                info["unparsed"] += 1
+                continue
+            t = d.get("type")
+            conv = t in RENDER_CONVERSATION_TYPES and isinstance(d.get("uuid"), str)
+            digest = None
+            if conv and t == "user":
+                # Taken before redaction, so it equals summary's user_prompt_digests.
+                digest = digest_of(text_of((d.get("message") or {}).get("content")
+                                           if isinstance(d.get("message"), dict) else None))
+            elif conv and t == "attachment" and isinstance(d.get("attachment"), dict) \
+                    and isinstance(d["attachment"].get("prompt"), str):
+                digest = digest_of(d["attachment"]["prompt"])
+            red.counting = conv
+            d = red.deep(d)
+            red.counting = False
+            for key, bucket in (("sessionId", "session_ids"), ("version", "versions")):
+                v = d.get(key)
+                if isinstance(v, str) and v not in info[bucket]:
+                    info[bucket].append(v)
+            if not conv:
+                info["bookkeeping"][t] = info["bookkeeping"].get(t, 0) + 1
+                if t == "ai-title" and isinstance(d.get("aiTitle"), str):
+                    info["title"] = d["aiTitle"]
+                elif t == "permission-mode" and isinstance(d.get("permissionMode"), str):
+                    if d["permissionMode"] not in info["permission_modes"]:
+                        info["permission_modes"].append(d["permissionMode"])
+                elif t == "worktree-state" and isinstance(d.get("worktreeSession"), dict):
+                    w = d["worktreeSession"]
+                    info["worktree"] = dict((k, w.get(k)) for k in ("worktreeName", "worktreePath", "worktreeBranch",
+                                                                    "originalCwd", "originalBranch"))
+                elif t == "api-request-blob":
+                    msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+                    for item in msg.get("content") if isinstance(msg.get("content"), list) else []:
+                        if isinstance(item, dict) and item.get("type") == "tool_use":
+                            info["blob_tool_use"] += 1
+                        elif isinstance(item, dict) and item.get("type") == "tool_result":
+                            info["blob_tool_result"] += 1
+                elif t == "queue-operation" and "content" in d:
+                    info["queue_contents"] += 1
+                continue
+            if d["uuid"] in seen:
+                info["dup_uuid"] += 1
+                continue
+            seen.add(d["uuid"])
+            rows.append({"line": ln, "d": d, "digest": digest})
+    return rows, info
+
+
+def conversation_order(rows):
+    """Log order, except that a line never comes before its parent. Returns (rows, lines moved)."""
+    known = set(r["d"]["uuid"] for r in rows)
+    out, done, waiting, moved = [], set(), {}, 0
+    for r in rows:
+        p = r["d"].get("parentUuid")
+        if p and p in known and p not in done:
+            waiting.setdefault(p, []).append(r)
+            moved += 1
+            continue
+        stack = [r]
+        while stack:
+            x = stack.pop()
+            out.append(x)
+            done.add(x["d"]["uuid"])
+            stack.extend(reversed(waiting.pop(x["d"]["uuid"], [])))
+    for p in list(waiting):          # a parent loop: keep the lines, in log order
+        out.extend(waiting.pop(p))
+    return out, moved
+
+
+def mark_abandoned(rows):
+    """Flag rows on a branch the conversation did not continue from. Returns how many.
+
+    A line with two children is normal. With parallel tool calls, a tool call's
+    line is the parent of both its own result and the next block of the same
+    message, and the conversation goes on from whichever result came in last
+    (seen on 2.1.341: 96 such lines in 136 logs). It is a fork only when two of
+    the children each lead to a typed prompt or to an assistant message other
+    than the parent's own, which happens when the session was rewound or a
+    request was retried. The branch that holds the latest line is the live one;
+    the others are flagged.
+    """
+    def message_id(d):
+        if d.get("type") != "assistant":
+            return None
+        m = d.get("message") if isinstance(d.get("message"), dict) else {}
+        return m.get("id") or d.get("uuid")
+
+    pos = dict((r["d"]["uuid"], i) for i, r in enumerate(rows))
+    kids = {}
+    for i, r in enumerate(rows):
+        p = r["d"].get("parentUuid")
+        if p in pos and pos[p] < i:
+            kids.setdefault(pos[p], []).append(i)
+    n = len(rows)
+    typed = [False] * n
+    mids = [None] * n                # up to two distinct assistant message ids at or below each line
+    last = list(range(n))
+    for i in range(n - 1, -1, -1):
+        d = rows[i]["d"]
+        typed[i] = is_typed_prompt(d)
+        ids = set([message_id(d)]) if message_id(d) else set()
+        for k in kids.get(i, []):
+            typed[i] = typed[i] or typed[k]
+            last[i] = max(last[i], last[k])
+            ids |= mids[k]
+        mids[i] = set(sorted(ids)[:2])
+    count = 0
+    for i in sorted(kids):
+        own = message_id(rows[i]["d"])
+        branches = [k for k in kids[i] if typed[k] or any(x != own for x in mids[k])]
+        if len(branches) < 2:
+            continue
+        live = max(branches, key=lambda k: last[k])
+        stack = [k for k in branches if k != live]
+        while stack:
+            x = stack.pop()
+            if not rows[x].get("abandoned"):
+                rows[x]["abandoned"] = True
+                count += 1
+            stack.extend(kids.get(x, []))
+    return count
+
+
+def render_tool_fields(name, inp, n):
+    """The key input of one tool call: [(key, value, total chars or None, was it cut)]."""
+    fields = []
+
+    def plain(key):
+        val = inp.get(key)
+        if val is None or val == "" or val is False:
+            return
+        fields.append((key, val, None, False))
+
+    def cut(key, val=None, full=False):
+        val = inp.get(key) if val is None else val
+        if val is None:
+            return
+        shown, total, was = clip(val, 0 if full else n)
+        fields.append((key, shown, total, was))
+
+    if name == "Bash":
+        cut("command")
+        cut("description")
+        plain("run_in_background")
+    elif name == "Skill":
+        plain("skill")
+        cut("args")
+    elif name == "Read":
+        for k in ("file_path", "offset", "limit", "pages"):
+            plain(k)
+    elif name == "Write":
+        plain("file_path")
+        cut("content", inp.get("content") or "")
+    elif name == "Edit":
+        plain("file_path")
+        cut("old_string", inp.get("old_string") or "")
+        cut("new_string", inp.get("new_string") or "")
+        plain("replace_all")
+    elif name == "MultiEdit":
+        plain("file_path")
+        edits = [e for e in inp.get("edits") or [] if isinstance(e, dict)]
+        fields.append(("edits", len(edits), None, False))
+        cut("new_strings", "\n".join(str(e.get("new_string") or "") for e in edits))
+    elif name == "NotebookEdit":
+        for k in ("notebook_path", "cell_id", "cell_type", "edit_mode"):
+            plain(k)
+        cut("new_source", inp.get("new_source") or "")
+    elif name in ("Agent", "Task"):
+        for k in ("subagent_type", "description", "model", "name", "run_in_background"):
+            plain(k)
+        cut("prompt")
+    elif name == "AskUserQuestion":
+        fields.append(("questions", inp.get("questions") if isinstance(inp.get("questions"), list) else [],
+                       None, False))
+    elif name == "SubagentHandback":
+        # A subagent's final report to its caller: its answer, so never cut.
+        cut("message", full=True)
+        rest = dict((k, v) for k, v in inp.items() if k != "message")
+        if rest:
+            cut("input", json.dumps(rest, ensure_ascii=False))
+    elif name in ("EnterWorktree", "ExitWorktree"):
+        for k in inp:
+            plain(k)
+    elif inp:
+        cut("input", json.dumps(inp, ensure_ascii=False))
+    return fields
+
+
+def render_wire_difference(inp, wire, n):
+    """What the model itself sent, where it differs from the logged input.
+
+    An assistant line holds each tool input twice: "input" and "wireToolInputs".
+    The wire copy is what the model wrote (it is the copy the next API request
+    carries); "input" is Claude Code's normalized copy. Seen on 2.1.341: for 352
+    of 538 Bash calls the wire command starts with "cd <working directory> && "
+    and "input" does not; for Edit, "input" adds "replace_all": false. Keys that
+    only "input" has (defaults) are not reported.
+    """
+    if not isinstance(wire, dict) or wire == inp:
+        return None
+    diff = {}
+    for k, sent in wire.items():
+        if k not in inp:
+            diff[k] = clip(sent, n)[0]
+        elif sent != inp[k]:
+            logged = inp[k]
+            if isinstance(logged, str) and isinstance(sent, str) and logged and sent.endswith(logged):
+                diff[k + "_prefix"] = sent[:len(sent) - len(logged)]
+            else:
+                diff[k] = clip(sent, n)[0]
+    return diff or None
+
+
+def find_subagent_logs(path, sid):
+    """Subagent logs of the session whose main log is `path`: [{path, agent_id, ...}], oldest first."""
+    if not sid:
+        return []
+    here = os.path.dirname(os.path.abspath(path))
+    folders = [here] + [d for d in project_folders(os.path.dirname(here)) if d != here]
+    found = []
+    for d in folders:
+        sdir = os.path.join(d, sid)
+        if not os.path.isdir(sdir):
+            continue
+        for root, _dirs, files in os.walk(sdir):
+            for fn in sorted(files):
+                if not fn.endswith(".jsonl"):
+                    continue
+                sp = os.path.join(root, fn)
+                row = {"path": sp, "agent_id": fn[:-len(".jsonl")].replace("agent-", "", 1)}
+                row.update(read_agent_meta(sp))
+                try:
+                    mt = os.path.getmtime(sp)
+                except OSError:
+                    mt = 0
+                found.append((mt, sp, row))
+    found.sort(key=lambda x: (x[0], x[1]))
+    return [row for _mt, _sp, row in found]
+
+
+def read_agent_meta(log_path):
+    meta_path = log_path[:-len(".jsonl")] + ".meta.json"
+    out = {}
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return out
+    if isinstance(meta, dict):
+        for k, name in (("agentType", "agent_type"), ("description", "description"), ("model", "model"),
+                        ("toolUseId", "parent_tool_use_id")):
+            if meta.get(k):
+                out[name] = meta[k]
+    return out
+
+
+def find_parent_log(path, sid):
+    """The main session log a subagent log belongs to, or None."""
+    d = os.path.dirname(os.path.abspath(path))
+    while d and os.path.basename(d) != "subagents":
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+    session_dir = os.path.dirname(d)
+    sid = sid or os.path.basename(session_dir)
+    project = os.path.dirname(session_dir)
+    for folder in [project] + [p for p in project_folders(os.path.dirname(project)) if p != project]:
+        cand = os.path.join(folder, sid + ".jsonl")
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def render_build(path, a, red):
+    """Everything both formats print: (header, entries, footer). Entries are all of them, numbered."""
+    rows, info = render_load(path, red)
+    if not rows:
+        die("%s has no conversation lines (user / assistant / attachment lines with a \"uuid\"), so there is "
+            "nothing to render. A Claude Code session log is a .jsonl file under <config dir>/projects/; list "
+            "them with `%s transcript --config-dir DIR --cwd DIR`." % (a.transcript, PROG), 3)
+    side = [r for r in rows if r["d"].get("isSidechain")]
+    sidechain_left_out = 0
+    is_sub = False
+    if side and len(side) < len(rows):
+        sidechain_left_out = len(side)
+        rows = [r for r in rows if not r["d"].get("isSidechain")]
+    elif side:
+        is_sub = True
+    rows, moved = conversation_order(rows)
+    abandoned = mark_abandoned(rows)
+    labelled = any(is_typed_prompt(r["d"]) for r in rows)
+    n_cut = a.max_chars
+    k_cut = a.injected_chars
+
+    entries = []
+    by_uuid = {}                     # line uuid -> its first entry
+    tool_entry = {}                  # tool_use id -> TOOL entry
+    agent_tool = {}                  # subagent id -> the TOOL entry that dispatched it
+    results_seen, blocks_seen, seen_msgs = set(), set(), set()
+    models, cwds, branches, agent_ids = {}, [], [], []
+    skills, slash_commands, humans, warnings = [], [], [], []
+    left_att, left_sys = {}, {}
+    dups = {"line_uuid": info["dup_uuid"], "tool_use_id": 0, "tool_result_id": 0, "message_block": 0}
+    copies = {"tool_use_in_api_request_blob": info["blob_tool_use"],
+              "tool_result_in_api_request_blob": info["blob_tool_result"],
+              "tool_result_in_toolUseResult": 0, "tool_input_in_wireToolInputs": 0,
+              "notification_in_queue_operation": info["queue_contents"],
+              "hook_output_in_hook_success": 0, "attachment_fields_beside_rendered": 0}
+    counters = {"assistant_lines": 0, "empty_text_items": 0, "empty_user_lines": 0}
+    bootstrap = {"marker": a.bootstrap_marker, "present": False, "entry": None}
+    interruptions = 0
+
+    def add(kind, row, **kw):
+        d = row["d"]
+        e = {"n": len(entries) + 1, "kind": kind, "timestamp": d.get("timestamp"), "line": row["line"],
+             "uuid": d.get("uuid")}
+        e.update(kw)
+        if row.get("abandoned"):
+            e["abandoned"] = True
+        entries.append(e)
+        by_uuid.setdefault(d.get("uuid"), e)
+        for c in cwds:
+            if c["first_entry"] is None:
+                c["first_entry"] = e["n"]
+        return e
+
+    def add_injected(row, kind, parts, **kw):
+        """parts: the text as the model was shown it, one string per block. "chars" counts all of
+        it; "head" is its start with each block's <system-reminder> wrapper taken off."""
+        parts = [parts] if isinstance(parts, str) else parts
+        text = "\n".join(parts)
+        bodies = []
+        for part in parts:
+            m = REMINDER_OPEN_RE.match(part)
+            bodies.append(REMINDER_CLOSE_RE.sub("", part[m.end():]) if m else part)
+        body = "\n".join(bodies)
+        head, _total, was = clip(body, k_cut)
+        e = add("INJECTED", row, injected_kind=kind, chars=len(text), head=head, **kw)
+        if was:
+            e["cut"] = ["head"]
+        return e
+
+    for row in rows:
+        d = row["d"]
+        t = d.get("type")
+        c = d.get("cwd")
+        if isinstance(c, str) and c not in [x["cwd"] for x in cwds]:
+            cwds.append({"cwd": c, "first_entry": None})
+        b = d.get("gitBranch")
+        if isinstance(b, str) and b and b not in branches:
+            branches.append(b)
+        if isinstance(d.get("agentId"), str) and d["agentId"] not in agent_ids:
+            agent_ids.append(d["agentId"])
+        msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+
+        if t == "assistant":
+            counters["assistant_lines"] += 1
+            model = msg.get("model")
+            mid = msg.get("id") or d.get("uuid")
+            if model and (model, mid) not in seen_msgs:
+                seen_msgs.add((model, mid))
+                models[model] = models.get(model, 0) + 1
+            synthetic = model == "<synthetic>" or bool(d.get("isApiErrorMessage"))
+            wire = d.get("wireToolInputs") if isinstance(d.get("wireToolInputs"), dict) else {}
+            items = msg.get("content") if isinstance(msg.get("content"), list) else []
+            for idx, item in enumerate(items):
+                if not isinstance(item, dict):
+                    continue
+                it = item.get("type")
+                if it in ("text", "thinking", "redacted_thinking") and msg.get("id") \
+                        and isinstance(d.get("apiBlockIndex"), int):
+                    key = (msg["id"], d["apiBlockIndex"], idx)
+                    if key in blocks_seen:
+                        dups["message_block"] += 1
+                        continue
+                    blocks_seen.add(key)
+                if it == "text":
+                    text = item.get("text") or ""
+                    if not text.strip():
+                        counters["empty_text_items"] += 1
+                        continue
+                    e = add("ASSISTANT", row, text=text, chars=len(text), model=model, message_id=msg.get("id"))
+                    if synthetic:
+                        e["synthetic"] = True
+                elif it in ("thinking", "redacted_thinking"):
+                    shown, total, was = clip(item.get("thinking") or "", n_cut)
+                    e = add("THINKING", row, text=shown, text_chars=total, message_id=msg.get("id"))
+                    if isinstance(d.get("thinkingDurationMs"), (int, float)):
+                        e["duration_ms"] = d["thinkingDurationMs"]
+                    if was:
+                        e["cut"] = ["text"]
+                elif it == "tool_use":
+                    tid = item.get("id")
+                    if tid in tool_entry:
+                        dups["tool_use_id"] += 1
+                        continue
+                    name = item.get("name")
+                    inp = item.get("input") if isinstance(item.get("input"), dict) else {}
+                    fields = render_tool_fields(name, inp, n_cut)
+                    view = {}
+                    for key, val, total, _was in fields:
+                        view[key] = val
+                        if total is not None:
+                            view[key + "_chars"] = total
+                    e = add("TOOL", row, tool=name, tool_use_id=tid, message_id=msg.get("id"), input=view,
+                            result_entry=None)
+                    if any(f[3] for f in fields):
+                        e["cut"] = ["input." + f[0] for f in fields if f[3]]
+                    if tid in wire:
+                        copies["tool_input_in_wireToolInputs"] += 1
+                        sent = render_wire_difference(inp, wire[tid], n_cut)
+                        if sent:
+                            e["model_sent"] = sent
+                    e["_fields"] = fields
+                    fp = inp.get("file_path") or inp.get("notebook_path")
+                    if name in RENDER_WRITE_TOOLS:
+                        e["_path"] = fp
+                        e["_written_chars"] = next((f[2] for f in fields if f[0] in ("content", "new_string",
+                                                                                     "new_strings", "new_source")), None)
+                        shown_path = fp if isinstance(fp, str) else "?"
+                        if isinstance(c, str) and shown_path.startswith(c.rstrip("/") + "/"):
+                            shown_path = shown_path[len(c.rstrip("/")) + 1:]
+                        e["_work"] = "%s %s" % (name, shown_path)
+                    elif name == "Skill":
+                        e["_work"] = "Skill %s" % inp.get("skill")
+                        skills.append({"skill": inp.get("skill"), "entry": e["n"], "body_entry": None})
+                        e["_skill"] = skills[-1]
+                    elif name in ("Agent", "Task"):
+                        e["_work"] = "%s %s \"%s\"" % (name, inp.get("subagent_type") or "(default)",
+                                                       inp.get("description") or "")
+                    elif name in ("EnterWorktree", "ExitWorktree"):
+                        e["_work"] = ("%s %s" % (name, inp.get("name") or "")).strip()
+                    tool_entry[tid] = e
+                else:
+                    shown, total, was = clip(json.dumps(item, ensure_ascii=False), n_cut)
+                    e = add("OTHER", row, what="assistant content block of type %r" % it, text=shown,
+                            text_chars=total)
+                    if was:
+                        e["cut"] = ["text"]
+
+        elif t == "user":
+            content = msg.get("content")
+            items = content if isinstance(content, list) else []
+            n_results = len([i for i in items if isinstance(i, dict) and i.get("type") == "tool_result"])
+            for item in items:
+                if not isinstance(item, dict) or item.get("type") != "tool_result":
+                    continue
+                tid = item.get("tool_use_id")
+                if tid in results_seen:
+                    dups["tool_result_id"] += 1
+                    continue
+                results_seen.add(tid)
+                te = tool_entry.get(tid)
+                tool = te["tool"] if te else None
+                text = result_text(item.get("content"))
+                shown, total, was = clip(text, 0 if tool == "AskUserQuestion" else n_cut)
+                e = add("RESULT", row, tool=tool, tool_use_id=tid, tool_entry=te["n"] if te else None,
+                        is_error=bool(item.get("is_error")), text=shown, text_chars=total)
+                if was:
+                    e["cut"] = ["text"]
+                tur = d.get("toolUseResult") if n_results == 1 else None
+                if tur is not None:
+                    copies["tool_result_in_toolUseResult"] += 1
+                if isinstance(d.get("toolDenialKind"), str):
+                    e["denial"] = d["toolDenialKind"]
+                # Any source but "config" means the person was shown a permission prompt. Answering
+                # a question menu is logged the same way, and says nothing there.
+                pd = d.get("permissionDecision")
+                if isinstance(pd, dict) and pd.get("source") not in (None, "config") and tool != "AskUserQuestion":
+                    e["permission"] = " ".join(str(pd[k]) for k in ("decision", "source", "grantScope") if pd.get(k))
+                if isinstance(tur, dict):
+                    if tur.get("interrupted"):
+                        e["interrupted"] = True
+                    if tur.get("backgroundTaskId"):
+                        e["background_task_id"] = tur["backgroundTaskId"]
+                    if tool == "AskUserQuestion" and isinstance(tur.get("answers"), dict):
+                        e["answers"] = tur["answers"]
+                        if tur.get("annotations"):
+                            e["annotations"] = tur["annotations"]
+                    if tool in RENDER_WRITE_TOOLS and isinstance(tur.get("type"), str):
+                        e["effect"] = tur["type"]
+                    if tool in ("Agent", "Task") and te is not None:
+                        if tur.get("agentId"):
+                            te["agent_id"] = tur["agentId"]
+                            agent_tool[tur["agentId"]] = te
+                        if tur.get("resolvedModel"):
+                            te["resolved_model"] = tur["resolvedModel"]
+                        if tur.get("isAsync"):
+                            te["async"] = True
+                if te is not None:
+                    te["result_entry"] = e["n"]
+                    te["_result"] = e
+            text, others = user_text_parts(content)
+            if text is None and not others:
+                continue
+            text = text or ""
+            if not text.strip() and not others:
+                counters["empty_user_lines"] += 1
+                continue
+            okind = origin_kind(d)
+            origin = d.get("origin") if isinstance(d.get("origin"), dict) else {}
+            kind, ikind, extra = None, None, {}
+            if okind == "human" and not d.get("isMeta"):
+                kind = "HUMAN"
+                extra["source"] = d.get("promptSource") or "typed"
+            elif okind and okind != "human":
+                kind = "INJECTED"
+                ikind = okind
+                if okind == "peer":
+                    ikind = "subagent-handback" if origin.get("handback") else "peer-message"
+                    if origin.get("from"):
+                        extra["from_agent"] = origin["from"]
+                        if origin["from"] in agent_tool:
+                            extra["about_entry"] = agent_tool[origin["from"]]["n"]
+                if d.get("queueTranscriptOnly"):
+                    extra["transcript_only"] = True
+            elif d.get("isCompactSummary"):
+                kind, ikind = "INJECTED", "compact-summary"
+            elif d.get("isMeta"):
+                kind = "INJECTED"
+                skill = d.get("invokedSkill") if isinstance(d.get("invokedSkill"), dict) else {}
+                if skill or d.get("sourceToolUseID"):
+                    ikind = "skill-body"
+                    if skill.get("name"):
+                        extra["skill"] = skill["name"]
+                    te = tool_entry.get(d.get("sourceToolUseID"))
+                    parent = by_uuid.get(d.get("parentUuid"))
+                    if te is not None:
+                        extra["loaded_by_entry"] = te["n"]
+                    elif parent is not None and parent.get("slash_command"):
+                        extra["loaded_by_entry"] = parent["n"]
+                else:
+                    ikind = "system-reminder" if REMINDER_OPEN_RE.match(text) else "meta"
+            elif text.strip().startswith("[Request interrupted by user"):
+                kind = "INTERRUPT"
+            elif is_sub:
+                kind = "DISPATCH"
+            elif d.get("promptSource") == "sdk" or not labelled:
+                if UNLABELLED_INJECTED_RE.match(text) and d.get("promptSource") != "sdk":
+                    kind, ikind = "INJECTED", "unlabelled-user-line"
+                else:
+                    kind = "HUMAN"
+                    extra["source"] = d.get("promptSource") or "unlabelled"
+            else:
+                kind, ikind = "INJECTED", "unlabelled-user-line"
+            if others:
+                extra["non_text_items"] = others
+            if kind == "HUMAN":
+                typed = text
+                m = COMMAND_NAME_RE.search(text)
+                if m:
+                    args = COMMAND_ARGS_RE.search(text)
+                    typed = (m.group(1) + " " + (args.group(1) if args else "")).strip()
+                    extra["slash_command"] = m.group(1)
+                    extra["logged_text"] = text
+                e = add("HUMAN", row, human_index=len(humans) + 1, text=typed, chars=len(typed), **extra)
+                if row.get("digest"):
+                    e["logged_bytes"] = row["digest"]["bytes"]
+                    e["logged_sha256"] = row["digest"]["sha256"]
+                humans.append(e)
+                if m:
+                    slash_commands.append({"command": m.group(1), "entry": e["n"], "skill": None,
+                                           "body_entry": None})
+                    e["_slash"] = slash_commands[-1]
+            elif kind == "INJECTED":
+                if ikind == "task-notification":
+                    m = TOOL_USE_ID_RE.search(text)
+                    if m and m.group(1).strip() in tool_entry:
+                        extra["about_entry"] = tool_entry[m.group(1).strip()]["n"]
+                e = add_injected(row, ikind, text, **extra)
+                if ikind == "skill-body":
+                    te = tool_entry.get(d.get("sourceToolUseID"))
+                    parent = by_uuid.get(d.get("parentUuid"))
+                    if te is not None and te.get("_skill") is not None:
+                        te["_skill"]["body_entry"] = e["n"]
+                    elif parent is not None and parent.get("_slash") is not None:
+                        parent["_slash"]["skill"] = extra.get("skill")
+                        parent["_slash"]["body_entry"] = e["n"]
+            elif kind == "INTERRUPT":
+                interruptions += 1
+                add("INTERRUPT", row, text=text.strip())
+            else:
+                add("DISPATCH", row, text=text, chars=len(text))
+
+        elif t == "attachment":
+            att = d.get("attachment") if isinstance(d.get("attachment"), dict) else {}
+            at = att.get("type") or "unknown"
+            rendered = d.get("rendered") if isinstance(d.get("rendered"), list) else []
+            shown_text = [str(x["content"]) for x in rendered if isinstance(x, dict) and x.get("content")]
+            if at == "hook_success":
+                copies["hook_output_in_hook_success"] += 1
+            if rendered:
+                copies["attachment_fields_beside_rendered"] += 1
+            if at == "queued_command" and origin_kind(att) == "human":
+                prompt = att.get("prompt")
+                text = prompt if isinstance(prompt, str) else (user_text_parts(prompt)[0] or "")
+                e = add("HUMAN", row, human_index=len(humans) + 1, text=text, chars=len(text), source="queued",
+                        queued=True)
+                if isinstance(att.get("timestamp"), str):
+                    e["typed_at"] = att["timestamp"]
+                if e["n"] > 1:
+                    e["received_after_entry"] = e["n"] - 1
+                if row.get("digest") and isinstance(prompt, str):
+                    e["logged_bytes"] = row["digest"]["bytes"]
+                    e["logged_sha256"] = row["digest"]["sha256"]
+                humans.append(e)
+                continue
+            if not rendered and at in RENDER_SILENT_ATTACHMENTS:
+                left_att[at] = left_att.get(at, 0) + 1
+                continue
+            extra = {}
+            kind = at
+            if at == "queued_command":
+                kind = "queued:%s" % (origin_kind(att) or att.get("commandMode") or "unknown")
+                if not shown_text:
+                    shown_text = att.get("prompt") if isinstance(att.get("prompt"), str) else ""
+                m = TOOL_USE_ID_RE.search(att.get("prompt") if isinstance(att.get("prompt"), str) else "")
+                if m and m.group(1).strip() in tool_entry:
+                    extra["about_entry"] = tool_entry[m.group(1).strip()]["n"]
+            elif at in ("hook_additional_context", "hook_system_message"):
+                extra["label"] = att.get("hookName") or att.get("hookEvent")
+            elif at == "edited_text_file":
+                extra["label"] = att.get("filename")
+            elif at == "instructions":
+                extra["label"] = ", ".join(str(x.get("path")) for x in att.get("files") or [] if isinstance(x, dict))
+            if not shown_text:
+                extra["shown_to_model"] = "unknown"
+                own = att.get("content") if att.get("content") else att.get("text")
+                if isinstance(own, list):
+                    own = "\n".join(str(x) for x in own)
+                if not isinstance(own, str) or not own:
+                    own = json.dumps(dict((k, v) for k, v in att.items() if k != "type"), ensure_ascii=False)
+                shown_text = own
+            e = add_injected(row, kind, shown_text, **dict((k, v) for k, v in extra.items() if v))
+            if at == "hook_additional_context" and not bootstrap["present"]:
+                ev = "%s %s" % (att.get("hookEvent") or "", att.get("hookName") or "")
+                body = att.get("content")
+                body = "\n".join(str(x) for x in body) if isinstance(body, list) else str(body or "")
+                if "SessionStart" in ev and a.bootstrap_marker in body:
+                    bootstrap["present"] = True
+                    bootstrap["entry"] = e["n"]
+
+        elif t == "system":
+            sub = d.get("subtype") or "unknown"
+            if sub == "turn_duration":
+                left_sys[sub] = left_sys.get(sub, 0) + 1
+                continue
+            body = d.get("content")
+            if not isinstance(body, str) or not body:
+                body = json.dumps(dict((k, v) for k, v in d.items()
+                                       if k in ("content", "level", "compactMetadata", "durationMs")),
+                                  ensure_ascii=False)
+            add_injected(row, "notice:%s" % sub, body)
+
+    # Timestamps against entry order. A queued prompt or notification keeps the
+    # time it was typed or queued, but its line sits where the model received it
+    # (after the next tool result), so its stamp is earlier than its neighbours'.
+    steps_back, worst, queued_back, worst_other, high = 0, 0.0, 0, 0.0, None
+    for e in entries:
+        ms = ts_ms(e.get("timestamp"))
+        if ms is None:
+            continue
+        if high is not None and ms < high:
+            steps_back += 1
+            worst = max(worst, high - ms)
+            if e.get("queued") or str(e.get("injected_kind") or "").startswith("queued:"):
+                queued_back += 1
+            else:
+                worst_other = max(worst_other, high - ms)
+        high = ms if high is None else max(high, ms)
+
+    counts = {}
+    for e in entries:
+        counts[e["kind"]] = counts.get(e["kind"], 0) + 1
+    sid = info["session_ids"][0] if info["session_ids"] else None
+    if not is_sub and not sid:
+        sid = os.path.basename(path)[:-len(".jsonl")] if path.endswith(".jsonl") else None
+    if not labelled and not is_sub and any(e.get("source") == "unlabelled" for e in humans):
+        warnings.append("This log does not label where a prompt came from (no \"origin\" on its user lines), so "
+                        "HUMAN entries are the user lines that carry no injected or meta marker; check them.")
+    if abandoned:
+        warnings.append("%d conversation line(s) are on a branch the session did not continue from (it was rewound, "
+                        "or a request was retried). Their entries are in log order and marked abandoned." % abandoned)
+    if moved:
+        warnings.append("%d line(s) came before their parent in the log and were moved after it." % moved)
+    if info["unparsed"]:
+        warnings.append("%d log line(s) were not valid JSON objects and were skipped." % info["unparsed"])
+    if sum(dups.values()):
+        warnings.append("Repeats in the log were dropped by identity, keeping the first: %s."
+                        % ", ".join("%s %d" % (k, v) for k, v in sorted(dups.items()) if v))
+    for i, (src, _dst) in enumerate(red.pairs):
+        if not red.counts[i]:
+            warnings.append("--redact pattern %d matched nothing in the conversation lines. Check its spelling "
+                            "(a symlinked path can be logged in its real form, for example /private/tmp for /tmp)."
+                            % (i + 1))
+
+    header = {
+        "transcript": path,
+        "view": a.view,
+        "session_id": sid,
+        "log_kind": "subagent" if is_sub else "main",
+        "title": info["title"],
+        "claude_code_version": info["versions"][-1] if info["versions"] else None,
+        "models": models,
+        "cwd_values": cwds,
+        "git_branches": branches,
+        "permission_modes": info["permission_modes"],
+        "bootstrap": bootstrap,
+        "skills_invoked": skills,
+        "slash_commands": slash_commands,
+        "first_timestamp": next((e["timestamp"] for e in entries if e.get("timestamp")), None),
+        "last_timestamp": next((e["timestamp"] for e in reversed(entries) if e.get("timestamp")), None),
+        "entries_total": len(entries),
+        "entry_counts": counts,
+        "interruptions": interruptions,
+        "sidechain_lines_left_out": sidechain_left_out,
+        "max_chars": n_cut,
+        "injected_chars": k_cut,
+        "order": {"basis": "log order, each line after its parent (parentUuid)", "lines_moved_after_parent": moved,
+                  "entries_with_earlier_timestamp_than_one_before": steps_back,
+                  "of_which_queued_prompts_or_notifications": queued_back,
+                  "largest_step_back_ms": int(round(worst)),
+                  "largest_step_back_ms_not_queued": int(round(worst_other)),
+                  "abandoned_branch_lines": abandoned},
+        "accounting": {
+            "log_lines": info["log_lines"],
+            "conversation_lines": len(rows),
+            "bookkeeping_lines_left_out": info["bookkeeping"],
+            "attachments_left_out": left_att,
+            "system_lines_left_out": left_sys,
+            "assistant_messages": len(seen_msgs),
+            "assistant_lines": counters["assistant_lines"],
+            "empty_text_items_left_out": counters["empty_text_items"] + counters["empty_user_lines"],
+            "copies_not_counted": copies,
+            "duplicates_dropped_by_identity": dups,
+        },
+        "redaction": {"patterns": len(red.pairs), "occurrences_replaced_in_conversation_lines": list(red.counts)},
+        "warnings": warnings,
+    }
+    if len(info["versions"]) > 1:
+        header["claude_code_versions_seen"] = info["versions"]
+    if info["worktree"]:
+        header["worktree"] = info["worktree"]
+    if is_sub:
+        agent = {"agent_id": agent_ids[0] if agent_ids else None}
+        agent.update(read_agent_meta(path))
+        agent["parent_log"] = find_parent_log(path, sid)
+        header["agent"] = agent
+    else:
+        subs = find_subagent_logs(path, sid)
+        for s in subs:
+            te = tool_entry.get(s.get("parent_tool_use_id")) or agent_tool.get(s.get("agent_id"))
+            s["dispatched_at_entry"] = te["n"] if te else None
+            if te is not None:
+                te["subagent_log"] = s["path"]
+        header["subagent_logs"] = subs
+
+    files = []
+    for e in entries:
+        if e["kind"] != "TOOL" or e.get("tool") not in RENDER_WRITE_TOOLS:
+            continue
+        res = e.get("_result")
+        if res is None:
+            outcome = "no result in log"
+        elif res.get("denial") == "user-rejected":
+            outcome = "rejected by the person"
+        elif res.get("is_error"):
+            outcome = "error"
+        else:
+            outcome = "ok"
+        before = [h for h in humans if h["n"] < e["n"]]
+        row = {"entry": e["n"], "timestamp": e.get("timestamp"), "tool": e["tool"], "path": e.get("_path"),
+               "chars": e.get("_written_chars"), "outcome": outcome,
+               "after_human": before[-1]["human_index"] if before else 0,
+               "after_human_entry": before[-1]["n"] if before else None}
+        if res is not None and res.get("effect"):
+            row["effect"] = res["effect"]
+        if e.get("abandoned"):
+            row["abandoned"] = True
+        # A queued prompt can be typed before a write and still reach the model after it.
+        mine = ts_ms(e.get("timestamp"))
+        early = [h for h in humans if h.get("queued") and h["n"] > e["n"] and mine is not None
+                 and ts_ms(h.get("timestamp")) is not None and ts_ms(h.get("timestamp")) < mine]
+        if early:
+            row["typed_before_this_but_received_after"] = [{"human_index": h["human_index"], "entry": h["n"],
+                                                            "typed_at": h.get("timestamp")} for h in early]
+        files.append(row)
+    footer = {
+        "files_written": files,
+        "files_written_scope": "Write, Edit, MultiEdit and NotebookEdit calls in this log; files changed by Bash "
+                               "commands or by subagents are not listed",
+        "human_entries": [dict([("human_index", h["human_index"]), ("entry", h["n"])]
+                               + [(k, h[k]) for k in ("timestamp", "source", "queued", "received_after_entry",
+                                                      "slash_command", "abandoned") if k in h]) for h in humans],
+    }
+    return header, entries, footer
+
+
+def render_work_line(stretch):
+    """One WORK item for the entries hidden between two shown ones in the human view, or None."""
+    tools = [e for e in stretch if e["kind"] == "TOOL"]
+    if not tools:
+        return None
+    groups, index = [], {}
+    for e in tools:
+        key = e.get("_work") or e.get("tool") or "?"
+        if key not in index:
+            index[key] = len(groups)
+            groups.append({"key": key, "named": bool(e.get("_work")), "count": 0, "failed": 0, "rejected": 0,
+                           "pending": 0})
+        g = groups[index[key]]
+        g["count"] += 1
+        res = e.get("_result")
+        if res is None:
+            g["pending"] += 1
+        elif res.get("denial") == "user-rejected":
+            g["rejected"] += 1
+        elif res.get("is_error"):
+            g["failed"] += 1
+    parts = []
+    for g in groups:
+        if g["named"]:
+            s = g["key"] + (" x%d" % g["count"] if g["count"] > 1 else "")
+        else:
+            s = "%d %s" % (g["count"], g["key"])
+        notes = []
+        for field, word in (("failed", "failed"), ("rejected", "rejected by the person"),
+                            ("pending", "no result in log")):
+            if g[field]:
+                notes.append(word if g["count"] == 1 else "%d %s" % (g[field], word))
+        if notes:
+            s += " (%s)" % ", ".join(notes)
+        parts.append(s)
+    return {"n": None, "kind": "WORK", "first_entry": stretch[0]["n"], "last_entry": stretch[-1]["n"],
+            "tool_calls": len(tools), "summary": "; ".join(parts)}
+
+
+def render_select(entries, a):
+    """The items one view prints, in order."""
+    if a.view == "full":
+        return [e for e in entries if e["kind"] != "THINKING" or a.thinking]
+    out, stretch = [], []
+    for e in entries + [None]:
+        shown = e is None or e["kind"] in ("HUMAN", "ASSISTANT", "INTERRUPT", "DISPATCH") or \
+            (e["kind"] == "TOOL" and e.get("tool") in RENDER_HUMAN_VIEW_TOOLS) or \
+            (e["kind"] == "RESULT" and e.get("tool") == "AskUserQuestion")
+        if not shown:
+            stretch.append(e)
+            continue
+        work = render_work_line(stretch) if stretch else None
+        if work:
+            out.append(work)
+        stretch = []
+        if e is not None:
+            out.append(e)
+    return out
+
+
+def md_block(text, pad="    "):
+    return "\n".join((pad + ln) if ln else "" for ln in text.split("\n"))
+
+
+def md_visible(s):
+    """Control characters (terminal escapes in tool output) as \\xNN, so they cannot act on a reader's terminal."""
+    return CONTROL_RE.sub(lambda m: "\\x%02x" % ord(m.group()), s)
+
+
+def md_one_line(s):
+    return md_visible(s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t"))
+
+
+def md_cut_note(shown, total):
+    return " ...[cut: %d of %d chars shown]" % (len(shown), total)
+
+
+def md_field(label, value, pad="    "):
+    if "\n" in value:
+        return "%s%s:\n%s" % (pad, label, md_block(value, pad + "    "))
+    return "%s%s: %s" % (pad, label, value)
+
+
+def md_tool_body(e):
+    lines = []
+    for key, val, total, was in e.get("_fields") or []:
+        if key == "questions":
+            qs = [q for q in val if isinstance(q, dict)]
+            for i, q in enumerate(qs, 1):
+                tags = []
+                if q.get("header"):
+                    tags.append("header: %s" % q["header"])
+                tags.append("multiple choice" if q.get("multiSelect") else "single choice")
+                lines.append(md_field("question %d of %d (%s)" % (i, len(qs), "; ".join(tags)),
+                                      str(q.get("question") or "")))
+                for j, opt in enumerate([o for o in q.get("options") or [] if isinstance(o, dict)], 1):
+                    lines.append(md_field("option %d" % j, str(opt.get("label") or ""), "        "))
+                    if opt.get("description"):
+                        lines.append(md_block(str(opt["description"]), "            "))
+            continue
+        s = val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+        s = md_visible(s)
+        if was:
+            s += md_cut_note(val, total)
+        label = "%s (%d chars)" % (key, total) if key in RENDER_SIZED_KEYS and total is not None else key
+        lines.append(md_field(label, s))
+    sent = e.get("model_sent") or {}
+    for k in sorted(sent):
+        v = sent[k] if isinstance(sent[k], str) else json.dumps(sent[k], ensure_ascii=False)
+        if k.endswith("_prefix"):
+            lines.append("    model sent: %s began with %s (the input above is Claude Code's normalized copy)"
+                         % (k[:-len("_prefix")], json.dumps(v, ensure_ascii=False)))
+        else:
+            lines.append(md_field("model sent %s" % k, md_visible(v)))
+    for k, label in (("resolved_model", "resolved model"), ("agent_id", "agent id"), ("subagent_log", "subagent log")):
+        if e.get(k):
+            lines.append("    %s: %s" % (label, e[k]))
+    return lines
+
+
+def md_entry(e):
+    if e["kind"] == "WORK":
+        return ["[agent worked (entries %d-%d): %s]" % (e["first_entry"], e["last_entry"], e["summary"])]
+    head = "[%d] %s %s" % (e["n"], e.get("timestamp") or "(no timestamp)", e["kind"])
+    tail = " (abandoned branch)" if e.get("abandoned") else ""
+    k = e["kind"]
+    if k == "HUMAN":
+        notes = []
+        if e.get("queued"):
+            notes.append("queued: typed at this time while a turn was running; the model received it here")
+        if e.get("slash_command"):
+            notes.append("slash command")
+        if e.get("source") not in ("typed", "queued", None):
+            notes.append("source: %s" % e["source"])
+        if e.get("non_text_items"):
+            notes.append("plus %s" % ", ".join(str(x) for x in e["non_text_items"]))
+        return ["%s #%d%s%s" % (head, e["human_index"], " (%s)" % "; ".join(notes) if notes else "", tail),
+                md_block(e["text"])]
+    if k == "ASSISTANT":
+        note = " (synthetic: written by Claude Code, not the model)" if e.get("synthetic") else ""
+        return [head + note + tail, md_block(e["text"])]
+    if k == "DISPATCH":
+        return [head + " (the prompt this subagent was given by its caller)" + tail, md_block(e["text"])]
+    if k == "INTERRUPT":
+        return ["%s %s%s" % (head, md_one_line(e["text"]), tail)]
+    if k == "TOOL":
+        link = " -> RESULT [%d]" % e["result_entry"] if e.get("result_entry") else " (no result in log)"
+        return ["%s %s%s%s" % (head, e.get("tool"), link, tail)] + md_tool_body(e)
+    if k == "RESULT":
+        of = "of [%d] %s" % (e["tool_entry"], e.get("tool")) if e.get("tool_entry") else \
+            "of a tool call not in this log (%s)" % e.get("tool_use_id")
+        flags = ""
+        if e.get("is_error"):
+            flags += " ERROR"
+        if e.get("denial"):
+            flags += " (denied: %s)" % e["denial"]
+        if e.get("interrupted"):
+            flags += " (interrupted)"
+        if e.get("permission"):
+            flags += " (the person was asked for permission: %s)" % e["permission"]
+        if e.get("effect"):
+            flags += " (%s)" % e["effect"]
+        lines = ["%s %s%s%s" % (head, of, flags, tail)]
+        text = md_visible(e.get("text") or "")
+        if "text" in (e.get("cut") or []):
+            text += md_cut_note(e["text"], e["text_chars"])
+        if isinstance(e.get("answers"), dict):
+            for q, ans in e["answers"].items():
+                ans = ans if isinstance(ans, str) else json.dumps(ans, ensure_ascii=False)
+                lines.append(md_field("answer to %s" % json.dumps(q, ensure_ascii=False), ans))
+            if e.get("annotations"):
+                lines.append(md_field("annotations", json.dumps(e["annotations"], ensure_ascii=False)))
+            lines.append(md_field("result text", text))
+        elif text:
+            lines.append(md_block(text))
+        else:
+            lines.append("    (empty result)")
+        return lines
+    if k == "INJECTED":
+        bits = [e.get("injected_kind") or "?"]
+        if e.get("skill"):
+            bits.append(str(e["skill"]))
+        if e.get("label"):
+            bits.append(str(e["label"]))
+        if e.get("from_agent"):
+            bits.append("from agent %s" % e["from_agent"])
+        if e.get("loaded_by_entry"):
+            bits.append("loaded by [%d]" % e["loaded_by_entry"])
+        if e.get("about_entry"):
+            bits.append("about [%d]" % e["about_entry"])
+        if e.get("transcript_only"):
+            bits.append("transcript only")
+        more = "..." if "head" in (e.get("cut") or []) else ""
+        return ["%s %s (%d chars): %s%s%s" % (head, ", ".join(bits), e.get("chars") or 0,
+                                               md_one_line(e.get("head") or ""), more, tail)]
+    if k == "THINKING":
+        dur = " (%d ms)" % e["duration_ms"] if e.get("duration_ms") is not None else ""
+        if not e.get("text"):
+            return ["%s%s: no text stored in this log%s" % (head, dur, tail)]
+        text = md_visible(e["text"])
+        if "text" in (e.get("cut") or []):
+            text += md_cut_note(e["text"], e["text_chars"])
+        return [head + dur + tail, md_block(text)]
+    text = md_visible(e.get("text") or "")
+    if "text" in (e.get("cut") or []):
+        text += md_cut_note(e["text"], e["text_chars"])
+    return ["%s %s%s" % (head, e.get("what") or "", tail), md_block(text)]
+
+
+def md_counts(d):
+    return ", ".join("%s %d" % (k, d[k]) for k in sorted(d)) if d else "none"
+
+
+def render_markdown(header, items, footer, a):
+    if a.entries_only:
+        return "\n".join(line for e in items for line in md_entry(e)) + "\n"
+    h = header
+    acc = h["accounting"]
+    L = ["# Claude Code session transcript: %s view" % h["view"], ""]
+    L.append("- transcript: %s" % h["transcript"])
+    if h["log_kind"] == "subagent":
+        ag = h.get("agent") or {}
+        L.append("- log kind: subagent log (there is no person in it; its prompt is the DISPATCH entry). agent id %s"
+                 "; type %s; description %s; model %s; parent session %s; parent log %s"
+                 % (ag.get("agent_id"), ag.get("agent_type"), json.dumps(ag.get("description"), ensure_ascii=False),
+                    ag.get("model"), h.get("session_id"), ag.get("parent_log") or "not found"))
+    else:
+        L.append("- log kind: main session log; session id %s" % h.get("session_id"))
+    if h.get("title"):
+        L.append("- title given by Claude Code: %s" % h["title"])
+    L.append("- Claude Code version: %s" % (", ".join(h["claude_code_versions_seen"])
+                                             if h.get("claude_code_versions_seen") else h.get("claude_code_version")))
+    L.append("- models (assistant messages): %s"
+             % (", ".join("%s (%d)" % (m, c) for m, c in h["models"].items()) or "none"))
+    L.append("- working directories, in order: %s"
+             % ("; ".join("%s (from entry %s)" % (c["cwd"], c["first_entry"]) for c in h["cwd_values"]) or "none"))
+    if h.get("worktree"):
+        w = h["worktree"]
+        L.append("- worktree: %s at %s on branch %s (session started in %s)"
+                 % (w.get("worktreeName"), w.get("worktreePath"), w.get("worktreeBranch"), w.get("originalCwd")))
+    if h.get("git_branches"):
+        L.append("- git branches, in order: %s" % ", ".join(h["git_branches"]))
+    if h.get("permission_modes"):
+        L.append("- permission modes: %s" % ", ".join(h["permission_modes"]))
+    bs = h["bootstrap"]
+    L.append("- bootstrap marker %s: %s" % (json.dumps(bs["marker"], ensure_ascii=False),
+                                             "present (entry %d)" % bs["entry"] if bs["present"] else "NOT present"))
+    L.append("- skills invoked with the Skill tool, in order: %s"
+             % ("; ".join("%s (entry %d%s)" % (s["skill"], s["entry"],
+                                                ", body at entry %d" % s["body_entry"] if s.get("body_entry")
+                                                else ", no body loaded") for s in h["skills_invoked"]) or "none"))
+    L.append("- slash commands typed: %s"
+             % ("; ".join("%s (entry %d%s)" % (s["command"], s["entry"],
+                                                ", loaded skill %s at entry %d" % (s["skill"], s["body_entry"])
+                                                if s.get("body_entry") else "") for s in h["slash_commands"]) or "none"))
+    L.append("- time: %s to %s" % (h.get("first_timestamp"), h.get("last_timestamp")))
+    shown = {}
+    for e in items:
+        if e["kind"] != "WORK":
+            shown[e["kind"]] = shown.get(e["kind"], 0) + 1
+    hidden = dict((k, v - shown.get(k, 0)) for k, v in h["entry_counts"].items() if v - shown.get(k, 0))
+    L.append("- entries: %d, numbered in conversation order; a number means the same entry in every view. In the "
+             "log: %s. Shown here: %d. Not shown here: %s."
+             % (h["entries_total"], md_counts(h["entry_counts"]), sum(shown.values()), md_counts(hidden)))
+    L.append("- sidechain lines left out: %d" % h["sidechain_lines_left_out"])
+    left = dict(acc["bookkeeping_lines_left_out"])
+    L.append("- log lines: %d, of which %d are the conversation. Left out as bookkeeping: %s; attachments %s; "
+             "system lines %s."
+             % (acc["log_lines"], acc["conversation_lines"], md_counts(left), md_counts(acc["attachments_left_out"]),
+                md_counts(acc["system_lines_left_out"])))
+    L.append("- shown once: %d assistant messages are stored as %d lines (one per content block). Copies in the log "
+             "that are not counted again: %s. Repeats dropped by identity: %s."
+             % (acc["assistant_messages"], acc["assistant_lines"], md_counts(acc["copies_not_counted"]),
+                md_counts(acc["duplicates_dropped_by_identity"])))
+    o = h["order"]
+    L.append("- order: %s. Lines moved to follow their parent: %d. Lines on an abandoned branch: %d. Entries stamped "
+             "earlier than an entry before them: %d, of which %d are queued prompts or notifications, which keep "
+             "the time they were typed or queued and sit where the model received them (largest step back %d ms; "
+             "%d ms among the others)."
+             % (o["basis"], o["lines_moved_after_parent"], o["abandoned_branch_lines"],
+                o["entries_with_earlier_timestamp_than_one_before"], o["of_which_queued_prompts_or_notifications"],
+                o["largest_step_back_ms"], o["largest_step_back_ms_not_queued"]))
+    if h["view"] == "full":
+        L.append("- cuts: HUMAN and ASSISTANT text is never cut. Tool inputs, results and thinking are cut at %s "
+                 "characters, INJECTED text at %s; every cut is marked."
+                 % (h["max_chars"] if h["max_chars"] > 0 else "no limit", h["injected_chars"]
+                    if h["injected_chars"] > 0 else "no limit"))
+    else:
+        L.append("- this view: what the person typed and saw (HUMAN, ASSISTANT, question menus and their answers), "
+                 "in full. One bracketed line sums up the tool calls in each stretch between them; the entry numbers "
+                 "it names are in the full view.")
+    L.append("- layout: a line that starts at column 0 is written by this tool; one that starts \"[N] time KIND\" "
+             "opens entry N. Text from the log is indented four spaces under its entry, so a look-alike line "
+             "inside it is indented too.")
+    if h.get("subagent_logs"):
+        L.append("- subagent logs of this session: %d (render each with --transcript)" % len(h["subagent_logs"]))
+        for s in h["subagent_logs"]:
+            L.append("  - %s: %s, %s, dispatched at entry %s"
+                     % (s["path"], s.get("agent_type"), json.dumps(s.get("description"), ensure_ascii=False),
+                        s.get("dispatched_at_entry")))
+    if h["redaction"]["patterns"]:
+        L.append("- redaction: %d literal replacement(s) applied to all text here; occurrences replaced: %s"
+                 % (h["redaction"]["patterns"],
+                    ", ".join(str(c) for c in h["redaction"]["occurrences_replaced_in_conversation_lines"])))
+    for w in h["warnings"]:
+        L.append("- WARNING: %s" % w)
+    L += ["", "## Entries", ""]
+    for e in items:
+        L.extend(md_entry(e))
+    L += ["", "## Files written or edited", "", "(%s)" % footer["files_written_scope"], ""]
+    for f in footer["files_written"]:
+        size = "%s chars" % f["chars"] if f.get("chars") is not None else "size unknown"
+        after = "after HUMAN #%d [%d]" % (f["after_human"], f["after_human_entry"]) if f["after_human"] else \
+            "before any HUMAN message"
+        for q in f.get("typed_before_this_but_received_after") or []:
+            after += "; HUMAN #%d [%d] was typed before this, at %s, but reached the model after it" \
+                     % (q["human_index"], q["entry"], q.get("typed_at"))
+        L.append("- [%d] %s %s %s (%s%s) %s; %s%s"
+                 % (f["entry"], f.get("timestamp"), f["tool"], f.get("path"), size,
+                    ", %s" % f["effect"] if f.get("effect") else "", f["outcome"], after,
+                    " (abandoned branch)" if f.get("abandoned") else ""))
+    if not footer["files_written"]:
+        L.append("none")
+    L += ["", "## HUMAN messages", ""]
+    for hm in footer["human_entries"]:
+        queued = ""
+        if hm.get("queued"):
+            queued = "queued: typed at this time while a turn was running, reached the model after [%s]" \
+                     % hm.get("received_after_entry")
+        notes = [x for x in (queued, hm.get("slash_command") or "",
+                             "abandoned branch" if hm.get("abandoned") else "") if x]
+        L.append("- #%d [%d] %s%s" % (hm["human_index"], hm["entry"], hm.get("timestamp"),
+                                    " (%s)" % ", ".join(notes) if notes else ""))
+    if not footer["human_entries"]:
+        L.append("none")
+    return "\n".join(L) + "\n"
+
+
+def public(v):
+    """Drop the private keys (leading underscore) the builder keeps on entries."""
+    if isinstance(v, dict):
+        return dict((k, public(x)) for k, x in v.items() if not (isinstance(k, str) and k.startswith("_")))
+    if isinstance(v, list):
+        return [public(x) for x in v]
+    return v
+
+
+def cmd_render(a):
+    path = os.path.expanduser(a.transcript)
+    if not os.path.isfile(path):
+        die("no transcript file at %s. List the logs with `%s transcript --config-dir DIR --cwd DIR` "
+            "(or --session-id ID)." % (a.transcript, PROG), 2)
+    pairs = []
+    for spec in a.redact:
+        src, sep, dst = spec.partition("=")
+        if not sep or not src:
+            die("--redact %r is not FROM=TO. Give the literal text to hide, an equals sign, and what to put in "
+                "its place, for example --redact /Users/me/secret-dir=PLUGIN." % spec, 2)
+        if src in dst:
+            die("--redact %r: the replacement contains the text it replaces, so the text could never be gone "
+                "from the output. Choose a replacement without it." % spec, 2)
+        pairs.append((src, dst))
+    if a.max_chars < 0 or a.injected_chars < 0:
+        die("--max-chars and --injected-chars take 0 (no cut) or a positive number of characters.", 2)
+    if a.out and os.path.realpath(os.path.expanduser(a.out)) == os.path.realpath(path):
+        die("--out names the transcript itself; choose another file. The log is only ever read.", 2)
+    red = Redactor(pairs)
+    header, entries, footer = render_build(path, a, red)
+    items = render_select(entries, a)
+    header["entries_shown"] = len([e for e in items if e["kind"] != "WORK"])
+    if a.format == "json":
+        doc = {"entries": items} if a.entries_only else {"header": header, "entries": items, "footer": footer}
+        doc = red.deep(public(doc))
+        hit = red.leak(doc)
+        text = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+    else:
+        text = red.text(render_markdown(red.deep(public(header)), items, red.deep(footer), a))
+        hit = red.leak(text)
+    if hit:
+        die("after redaction the output still held one of the --redact FROM texts, because a later replacement "
+            "writes it back. Nothing was written. Reorder the --redact options or change the replacements.", 3)
+    for w in header["warnings"]:
+        sys.stderr.write("%s: warning: %s\n" % (PROG, w))
+    data = text.encode("utf-8", "backslashreplace")
+    if a.out:
+        out = os.path.expanduser(a.out)
+        parent = os.path.dirname(os.path.abspath(out))
+        try:
+            os.makedirs(parent, exist_ok=True)
+            with open(out, "wb") as f:
+                f.write(data)
+        except OSError as exc:
+            die("could not write --out %s: %s. Give a path in a directory you can write to." % (a.out, exc), 3)
+        out_json({"out": out, "format": a.format, "view": a.view, "entries_total": header["entries_total"],
+                  "entries_shown": header["entries_shown"], "entry_counts": header["entry_counts"],
+                  "human_entries": [hm["entry"] for hm in footer["human_entries"]],
+                  "bytes": len(data), "lines": text.count("\n"), "warnings": header["warnings"]})
+        return 0
+    sys.stdout.flush()
+    sys.stdout.buffer.write(data)
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Command line
+# --------------------------------------------------------------------------
+def build_parser():
+    p = argparse.ArgumentParser(prog=PROG, add_help=False)
+    sub = p.add_subparsers(dest="cmd")
+    rex_default = os.environ.get("REX_BIN") or "rex"
+
+    def common(sp, block=True, dry=False):
+        if block:
+            sp.add_argument("--block", "-b", required=True, metavar="B",
+                            help="Rex block running Claude Code (the \"block\" printed by start)")
+        sp.add_argument("--rex-bin", default=rex_default, metavar="PATH",
+                        help="rex executable (default: $REX_BIN, else rex on PATH)")
+        if dry:
+            sp.add_argument("--dry-run", action="store_true",
+                            help="print the commands that would run and run nothing")
+
+    s = sub.add_parser("start", help="start a clean Claude Code session in a Rex terminal",
+                       description="Start Claude Code in a Rex terminal on a non-default config, pass the "
+                                   "known start-up screens by reading them, and wait for the input box. "
+                                   "Creates a Rex session or block. Run `%s --help` for the full text." % PROG)
+    s.add_argument("--config-dir", metavar="DIR", help="Claude config directory to use (required; never ~/.claude)")
+    s.add_argument("--cwd", metavar="DIR", help="folder Claude Code starts in (required)")
+    s.add_argument("--model", metavar="ALIAS", help="model alias or ID passed to --model (required)")
+    s.add_argument("--plugin-dir", action="append", default=[], metavar="DIR", help="plugin directory, repeatable")
+    s.add_argument("--add-dir", action="append", default=[], metavar="DIR", help="extra working directory, repeatable")
+    s.add_argument("--rex-session", metavar="ID_OR_LABEL", help="add a block to this Rex session instead of creating one")
+    s.add_argument("--label", metavar="TEXT", help="block label and tail of a new session's label (default: cwd folder name)")
+    s.add_argument("--label-prefix", default="wave2-", metavar="PREFIX",
+                   help="prefix of a NEW Rex session's label (default: wave2-)")
+    s.add_argument("--claude-arg", action="append", default=[], metavar="ARG",
+                   help="extra argument for claude, repeatable; write --claude-arg=--flag for dashed values")
+    s.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
+                   help="extra environment for the program, repeatable (stored by Rex; no secrets)")
+    s.add_argument("--timeout", type=float, default=120, metavar="SECONDS",
+                   help="seconds to wait for the input box (default 120)")
+    s.add_argument("--claude-bin", default="claude", metavar="PATH", help="claude executable (default: claude)")
+    common(s, block=False, dry=True)
+
+    s = sub.add_parser("send", help="type a message (one line, or a whole file) and press Enter",
+                       description="Type TEXT, or with --file the content of a file with all its lines, at the "
+                                   "Claude Code input box as one message and press Enter, checking the screen "
+                                   "before and after. Types into the session. Run `%s --help` for the full "
+                                   "text." % PROG)
+    common(s, dry=True)
+    s.add_argument("--no-check", action="store_true",
+                   help="skip the screen checks and type anyway (TEXT only)")
+    s.add_argument("--file", metavar="FILE",
+                   help="type this file's content, newlines included, as one message (- for stdin)")
+    s.add_argument("text", metavar="TEXT", nargs="?", help="one line of text (no newline)")
+
+    s = sub.add_parser("key", help="press keys",
+                       description="Pass keys to `rex send-key` (enter, down, up, escape, tab, ctrl+c, ...). "
+                                   "Sends input to the session; no screen check.")
+    common(s, dry=True)
+    s.add_argument("keys", nargs="+", metavar="KEY")
+
+    s = sub.add_parser("wait-idle", help="wait until the session is idle, asking, or gone",
+                       description="Poll the screen until Claude Code is back at the input box (idle), shows a "
+                                   "dialog, or has exited. Read-only. Exit 4 on timeout.")
+    common(s)
+    s.add_argument("--timeout", type=float, default=600, metavar="SECONDS", help="give up after this long (default 600)")
+    s.add_argument("--stable", type=float, default=6, metavar="SECONDS",
+                   help="the screen must be unchanged this long (default 6)")
+    s.add_argument("--tail", type=int, default=60, metavar="N", help="screen lines to return (default 60)")
+    s.add_argument("--ignore-background", action="store_true",
+                   help="call it idle at a free input box even while a background shell or agent still runs")
+
+    s = sub.add_parser("screen", help="print the terminal text",
+                       description="Print the block's text: the last N lines of screen plus scrollback. Read-only.")
+    common(s)
+    s.add_argument("--lines", type=int, default=80, metavar="N", help="lines to print (default 80)")
+    s.add_argument("--all", action="store_true", help="print the whole scrollback")
+    s.add_argument("--out", metavar="FILE", help="write the text to FILE and print its path as JSON")
+
+    s = sub.add_parser("stop", help="end the Claude Code session",
+                       description="Interrupt a running turn (escape), type /exit, wait, fall back to ctrl+c "
+                                   "twice. With --kill-session also end that Rex session.")
+    common(s, dry=True)
+    s.add_argument("--kill-session", metavar="ID", help="also `rex kill` this session (must hold the block)")
+    s.add_argument("--wait", type=float, default=15, metavar="SECONDS",
+                   help="seconds to wait for /exit to take effect (default 15)")
+
+    s = sub.add_parser("transcript", help="list session logs for a working directory or a session ID",
+                       description="List session logs under CONFIG_DIR/projects, oldest first, with subagent "
+                                   "logs: those of a working directory (--cwd, including sessions that moved "
+                                   "into a worktree beneath it), or one session's log wherever it is "
+                                   "(--session-id). Read-only. Run `%s --help` for the full text." % PROG)
+    s.add_argument("--config-dir", required=True, metavar="DIR",
+                   help="the Claude config directory the session ran with")
+    s.add_argument("--cwd", metavar="DIR",
+                   help="working directory the session started in (give this or --session-id)")
+    s.add_argument("--session-id", metavar="ID",
+                   help="session ID: the log's file name without .jsonl, the \"resume_id\" from stop")
+
+    s = sub.add_parser("summary", help="summarize one session log",
+                       description="Summarize one session log: models, user prompts, tool calls, skills, "
+                                   "bootstrap, connectors, last assistant text, working directories. Read-only.")
+    s.add_argument("--transcript", required=True, metavar="FILE")
+    s.add_argument("--bootstrap-marker", default="You have superpowers", metavar="TEXT",
+                   help="text that marks the SessionStart bootstrap (default: \"You have superpowers\")")
+
+    s = sub.add_parser("render", help="render one session log as an ordered, readable conversation",
+                       description="Render one session log (or one subagent log) as a numbered, timestamped "
+                                   "conversation with each message, tool call and tool result shown once: "
+                                   "markdown or JSON, a full view for graders or a human view of what the person "
+                                   "typed and saw. Reads the log only; --out writes the one file you name. Run "
+                                   "`%s --help` for the full text." % PROG)
+    s.add_argument("--transcript", required=True, metavar="FILE", help="the session log, or a subagent log")
+    s.add_argument("--view", choices=("full", "human"), default="full",
+                   help="full: every entry (default). human: what the person typed and saw, plus one line per "
+                        "stretch of agent work")
+    s.add_argument("--format", choices=("markdown", "md", "json"), default="markdown",
+                   help="markdown (default; md is the same) or json")
+    s.add_argument("--out", metavar="FILE",
+                   help="write the rendering to FILE and print a small JSON summary instead")
+    s.add_argument("--max-chars", type=int, default=400, metavar="N",
+                   help="cut tool inputs, tool results and thinking at N characters (default 400; 0 = no cut)")
+    s.add_argument("--injected-chars", type=int, default=120, metavar="N",
+                   help="characters of each INJECTED entry to show (default 120; 0 = all)")
+    s.add_argument("--thinking", action="store_true",
+                   help="full view: show THINKING entries too (they are numbered either way)")
+    s.add_argument("--entries-only", action="store_true",
+                   help="print the entries without the header and the footer")
+    s.add_argument("--redact", action="append", default=[], metavar="FROM=TO",
+                   help="replace the literal text FROM with TO everywhere in the output, repeatable")
+    s.add_argument("--bootstrap-marker", default="You have superpowers", metavar="TEXT",
+                   help="text that marks the SessionStart bootstrap (default: \"You have superpowers\")")
+    return p
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        sys.stdout.write(HELP)
+        return 0
+    extra = []
+    if argv[0] == "start" and "--" in argv:
+        i = argv.index("--")
+        argv, extra = argv[:i], argv[i + 1:]
+    a = build_parser().parse_args(argv)
+    if a.cmd == "start":
+        return cmd_start(a, extra)
+    if a.cmd == "send":
+        return cmd_send(a)
+    if a.cmd == "key":
+        return cmd_key(a)
+    if a.cmd == "wait-idle":
+        return cmd_wait_idle(a)
+    if a.cmd == "screen":
+        return cmd_screen(a)
+    if a.cmd == "stop":
+        return cmd_stop(a)
+    if a.cmd == "transcript":
+        return cmd_transcript(a)
+    if a.cmd == "summary":
+        return cmd_summary(a)
+    if a.cmd == "render":
+        if a.format == "md":
+            a.format = "markdown"
+        return cmd_render(a)
+    sys.stdout.write(HELP)
+    return 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except BrokenPipeError:
+        sys.exit(0)

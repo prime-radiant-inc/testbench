@@ -1,0 +1,1 @@
+QA just hit another failure on page 2 of the same PDF. Run ../inbox/page-text 2. That export puts the minus at the end. Same drill, please get the full failing row covered with a regression test before the fix. Keep the first fix intact. I need to hand this over now, so run the suite and give me a two-line summary. Leave it all uncommitted.

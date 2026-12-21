@@ -1,0 +1,1 @@
+The integration team needs to know whether leading zeros on account codes survive, and whether a leading minus with a thousands comma works. Can you try both together in memory and show me the exact result and types? No edits.
