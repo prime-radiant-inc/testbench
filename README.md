@@ -277,8 +277,9 @@ Options only `run` takes:
 uv run testbench page batches/brainstorming-first-reply.toml
 ```
 
-The page is one HTML file that stands alone: it runs no scripts, loads nothing and links only
-to places on itself, so it can be opened from disk or sent as it is. It shows, top to bottom:
+The page is a standalone HTML file. It runs no scripts, loads nothing and links only
+to places on itself. Before sharing it, [check for sensitive data](SECURITY.md#sharing-evidence)
+in messages, tool arguments and paths. The page has three sections.
 
 - the batch's name, each arm with the first 8 characters of its commit (or `no plugin`), how
   many scenarios, harnesses and completed runs it has, and the price table its spend was
@@ -516,6 +517,11 @@ Read the list before removing anything, especially on a shared Docker host. Then
 batch again: the interrupted runs start over.
 
 ## Tests
+
+For the checks you can run without Docker or API keys, see [Contributing](CONTRIBUTING.md).
+Please [report security issues privately](SECURITY.md).
+
+To run the full suite, including the Docker tests, use the following command.
 
 ```sh
 uv run pytest
