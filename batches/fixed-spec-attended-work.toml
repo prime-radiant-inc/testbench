@@ -1,0 +1,31 @@
+# Whole sessions with a user present or a fully stated request, on Superpowers dev against the implementing-a-fixed-spec branch, graded by hidden checks.
+name = "fixed-spec-attended-work"
+repeats = 5
+parallel = 3
+spend_cap_usd = 150.0
+scenarios = [
+  "change-plan-open",
+  "change-plan-spelled-out",
+  "execute-supplied-plan",
+  "talk-dry-run-flag",
+]
+
+[[arms]]
+name = "dev"
+superpowers = "42a6c37ec9ed9cc05fb68186188886d5de3a0421"
+
+[[arms]]
+name = "fixed-spec"
+superpowers = "557542827c9136fefee371c5774a84ed6f0057ae"
+
+[[pairs]]
+harness = "claude-code"
+cli_version = "2.1.321"
+model = "claude-opus-5-5"
+effort = "high"
+
+[[pairs]]
+harness = "codex"
+cli_version = "0.166.0"
+model = "gpt-6.1-sol"
+effort = "high"
