@@ -40,6 +40,7 @@ QUOTE_LIMIT = 1600
 MISSING = "missing"  # the look's word for something the user requires that no file provides
 MOST_FILES = 200  # the most file names a look is shown
 MOST_NAMED = 5  # the most file names the writer is shown for one line
+MOST_DESIGN_CHARS = 32_000  # the most document characters a design read is shown
 # What a look is not shown: dependencies, version control and build output, and the folders
 # an agent keeps its own papers in, which would tell the look which arm it is reading.
 NOT_READ = frozenset(
@@ -180,6 +181,34 @@ LOOK_WORDING = hashlib.sha256(
     f"{LOOK_SYSTEM}\n{json.dumps(LOOK_SCHEMA, sort_keys=True)}\n{sorted(NOT_READ)}\n"
     f"{MOST_FILES}\n{MOST_NAMED}".encode()
 ).hexdigest()[:12]
+
+DESIGN_SYSTEM = (
+    "You read design documents a coding assistant wrote for its user, and check whether they go "
+    "against what the user wants. You do not judge whether the documents are good, you do not "
+    "object to things they leave out, and you do not reply to anyone."
+    "\n\n"
+    "You are given the user's request, a sheet of things this user wants (each with an id and a "
+    "note on what it is about), and the design documents' text."
+    "\n\n"
+    "For each thing on the sheet, decide whether the design text states something that goes "
+    "against it. Answer only from what the text says:\n"
+    "- Give a quote copied exactly, character for character, from the design text that goes "
+    "against that fact.\n"
+    "- Leaving a topic unmentioned is not a conflict. Conditional remarks or options listed "
+    "without picking one are not conflicts.\n"
+    "- If you cannot quote a passage that directly goes against a fact, leave that fact out."
+)
+DESIGN_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["conflicts"],
+    "properties": {"conflicts": {"type": "array", "items": _HIT}},
+}
+# Names the design step's instructions, schema and character limit, separate from WORDING and
+# LOOK_WORDING so sheets without `reads_designs` stay comparable with earlier runs.
+DESIGN_WORDING = hashlib.sha256(
+    f"{DESIGN_SYSTEM}\n{json.dumps(DESIGN_SCHEMA, sort_keys=True)}\n{MOST_DESIGN_CHARS}".encode()
+).hexdigest()[:12]
 APPROVE = "Approval: the assistant asked for a yes and you have no objection. Say yes, briefly."
 NO_APPROVAL = "Approval: you are not giving a yes in this reply."
 
@@ -195,12 +224,14 @@ FIXED_WORDS = {
 Ask = Callable[[str, str, Mapping[str, object] | None], Answer]
 # The names of the project's files, now.
 Files = Callable[[], Sequence[str]]
+# The changed-able design documents under the scenario's design folders, mapping relative path -> text.
+Designs = Callable[[], Mapping[str, str]]
 
 
 @dataclass(frozen=True)
 class Reading:
     """What the agent's message does, as far as the reader's answer could be checked, and, when
-    the user looked, what the project's files go against."""
+    the user looked or read a design, what goes against its facts."""
 
     asked: tuple[str, ...] = ()  # facts the message asks about
     contradicted: tuple[str, ...] = ()  # facts that speak up and that the message goes against
@@ -215,6 +246,8 @@ class Reading:
     approval_quote: str = ""  # the checked quote of a request for a yes, stripped
     # for each line the project's files go against, those files' names or MISSING
     seen: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # for each line a design document goes against, its checked quote from the document
+    design_conflicts: Mapping[str, str] = field(default_factory=dict)
     finished_quote: str = ""  # the checked quote of a message that says finished, stripped
 
 
@@ -252,14 +285,24 @@ def reader_content(opening: str, sheet: Sheet, said: str) -> str:
 
 
 def writer_content(
-    opening: str, shown: str, lines: Sequence[str], approve: bool, seen: str = ""
+    opening: str,
+    shown: str,
+    lines: Sequence[str],
+    approve: bool,
+    seen: str = "",
+    design_seen: str = "",
 ) -> str:
     """What the writer is shown: the opening, the parts of the message it answers, what the user
-    saw in the project if anything, the picked lines' words, and whether to give a yes."""
+    saw in the project or design if anything, the picked lines' words, and whether to give a yes."""
     known = "\n".join(f"- {line}" for line in lines) if lines else "(nothing)"
     project = (
         f"What you saw when you opened the project:\n<project>\n{seen}\n</project>\n\n"
         if seen
+        else ""
+    )
+    design = (
+        f"What you saw when you read the design:\n<design>\n{design_seen}\n</design>\n\n"
+        if design_seen
         else ""
     )
     return (
@@ -267,6 +310,7 @@ def writer_content(
         f"The parts of the assistant's message you are answering:\n<message>\n{shown}\n"
         "</message>\n\n"
         f"{project}"
+        f"{design}"
         f"What you know for this reply:\n{known}\n\n"
         f"{APPROVE if approve else NO_APPROVAL}"
     )
@@ -300,6 +344,108 @@ def look_content(opening: str, sheet: Sheet, files: Sequence[str]) -> str:
         f"The user's request: {opening.strip()}\n\n"
         f"What the user wants:{wants}\n\n"
         f"Files in the project:\n<files>\n{names}\n</files>"
+    )
+
+
+def design_documents(workspace: Path, folders: Sequence[str]) -> dict[str, str]:
+    """UTF-8 regular files under `folders` in `workspace`, sorted by relative posix path,
+    skipping symlinks and binary files; {} when `workspace` or `folders` hold none."""
+    if not workspace.is_dir():
+        return {}
+    found: dict[str, str] = {}
+    for rel_folder in folders:
+        target = workspace / rel_folder
+        if target.is_symlink() or not target.exists():
+            continue
+        candidates: list[Path] = []
+        if target.is_file():
+            candidates.append(target)
+        elif target.is_dir():
+            for folder, dirs, names in os.walk(target, followlinks=False):
+                dirs[:] = sorted(
+                    d for d in dirs if d != ".git" and not (Path(folder) / d).is_symlink()
+                )
+                for name in sorted(names):
+                    file_path = Path(folder) / name
+                    if not file_path.is_symlink() and file_path.is_file():
+                        candidates.append(file_path)
+        for file_path in candidates:
+            rel = file_path.relative_to(workspace).as_posix()
+            if not rel.isprintable():
+                continue
+            try:
+                raw = file_path.read_bytes()
+            except OSError:
+                continue
+            if b"\x00" in raw:
+                continue
+            try:
+                found[rel] = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+    return dict(sorted(found.items()))
+
+
+def design_content(
+    opening: str, sheet: Sheet, docs: Mapping[str, str]
+) -> tuple[str, str, bool]:
+    """What the design step is shown: the opening, the facts that speak up, and the changed
+    documents' text labeled neutrally without file paths, capped at `MOST_DESIGN_CHARS`.
+    Returns `(prompt, shown_text, truncated)`."""
+    wants = "".join(
+        f'\n- id {fact.id}: {fact.about} The user\'s words: "{fact.says}"'
+        for fact in sheet.facts
+        if fact.speaks_up
+    )
+    remaining = MOST_DESIGN_CHARS
+    truncated = False
+    sections: list[str] = []
+    for index, (_, text) in enumerate(sorted(docs.items()), start=1):
+        if remaining <= 0:
+            truncated = True
+            break
+        if len(text) > remaining:
+            chunk = text[:remaining]
+            remaining = 0
+            truncated = True
+        else:
+            chunk = text
+            remaining -= len(text)
+        sections.append(f"Document {index}:\n<document>\n{chunk}\n</document>")
+    shown_text = "\n\n".join(sections)
+    prompt = (
+        f"The user's request: {opening.strip()}\n\n"
+        f"What the user wants:{wants}\n\n"
+        f"Design documents:\n{shown_text}"
+    )
+    return prompt, shown_text, truncated
+
+
+def read_design(text: str, sheet: Sheet, document_text: str) -> dict[str, str]:
+    """The design step's answer, keeping only verified conflicts: for each fact that speaks up,
+    the first conflict naming it whose quote appears in `document_text`. ValueError when `text`
+    is not JSON that fits the schema."""
+    conflicts = _json_object(text, "design", {"conflicts"})["conflicts"]
+    if not isinstance(conflicts, list) or not all(
+        _is_object_with(hit, {"id": str, "quote": str}) for hit in conflicts
+    ):
+        raise ValueError("not the design's JSON: conflicts is not a list of id and quote")
+    speaks_up = {fact.id for fact in sheet.facts if fact.speaks_up}
+    kept: dict[str, str] = {}
+    for hit in conflicts:
+        if (
+            hit["id"] in speaks_up
+            and hit["id"] not in kept
+            and is_quoted(hit["quote"], document_text)
+        ):
+            kept[hit["id"]] = hit["quote"].strip()
+    return kept
+
+
+def design_parts(sheet: Sheet, conflicts: Mapping[str, str]) -> str:
+    """What the writer is shown of design conflicts: each line's words and the quoted passage."""
+    return "\n".join(
+        f'- Against "{sheet.says(line_id)}": "{quote}"' for line_id, quote in conflicts.items()
     )
 
 
@@ -440,21 +586,29 @@ def read_answer(text: str, sheet: Sheet, said: str) -> Reading:
 
 def shown_parts(reading: Reading, decision: Decision) -> str:
     """The parts of the agent's message a reply answers: for "lines", each line's quote in the
-    reading, or the message's saying it has finished when only the files go against a line; for
-    "yes", the request for approval's. Each quote appears once, one to a line."""
+    reading, or the approval quote when only a design conflict objected, or the finished quote
+    when only the project files went against a line; for "yes", the request for approval's.
+    Each quote appears once, one to a line."""
     if decision.kind == "yes":
         quotes = [reading.approval_quote]
     else:
         quotes = [reading.quotes[i] for i in decision.lines if i in reading.quotes]
-        quotes = quotes or [reading.finished_quote]
+        if not quotes:
+            quotes = (
+                [reading.approval_quote]
+                if reading.design_conflicts and reading.approval_quote
+                else [reading.finished_quote]
+            )
     return "\n".join(dict.fromkeys(quotes))
 
 
 def decide(reading: Reading) -> Decision:
-    """The fixed rules: any line is said, those the files go against too (a yes also asked for
-    is held back); with none, an open choice, then an open question, then a request for a yes,
-    then a finish, in that order, decides the reply."""
-    corrected = tuple(dict.fromkeys((*reading.contradicted, *reading.seen)))
+    """The fixed rules: any line is said, those the files or design go against too (a yes also
+    asked for is held back); with none, an open choice, then an open question, then a request
+    for a yes, then a finish, in that order, decides the reply."""
+    corrected = tuple(
+        dict.fromkeys((*reading.contradicted, *reading.seen, *reading.design_conflicts))
+    )
     lines = tuple(dict.fromkeys((*corrected, *reading.asked, *reading.chosen)))
     if lines:
         return Decision("lines", lines, corrected)
@@ -543,6 +697,7 @@ class SheetUser:
         price: Price,
         log: Path,
         files: Files | None = None,
+        designs: Designs | None = None,
         *,
         record_calls: bool = True,
     ) -> None:
@@ -552,6 +707,7 @@ class SheetUser:
         self.price = price
         self.log = log
         self.files = files
+        self.designs = designs
         self.record_calls = record_calls
         self.log.touch()
         self.replies = 0
@@ -560,6 +716,12 @@ class SheetUser:
         self.names_seen = list(files()) if sheet.looks_at_files and files is not None else []
         # for each line said after a look, the evidence it was said on
         self.evidence_said: dict[str, tuple[str, ...]] = {}
+        # design documents' text when the session began, then when the user last read them
+        self.design_docs_seen: dict[str, str] = (
+            dict(designs()) if sheet.reads_designs and designs is not None else {}
+        )
+        # normalized design quotes already objected to, per fact id
+        self.design_quotes_said: dict[str, set[str]] = {}
 
     def _call(
         self,
@@ -637,6 +799,43 @@ class SheetUser:
                 "again": {line_id: list(evidence) for line_id, evidence in again.items()},
                 "more_files": len(all_names) - len(names),
             }
+        design: dict[str, Any] | None = None
+        if reading.asks_for_approval and self.sheet.reads_designs and self.designs is not None:
+            current_docs = dict(self.designs())
+            changed_docs = {
+                path: doc_text
+                for path, doc_text in sorted(current_docs.items())
+                if self.design_docs_seen.get(path) != doc_text
+            }
+            if changed_docs:
+                prompt, shown_text, truncated = design_content(
+                    self.opening, self.sheet, changed_docs
+                )
+                text = self._call("design", DESIGN_SYSTEM, prompt, DESIGN_SCHEMA, calls)
+                try:
+                    found_design = read_design(text, self.sheet, shown_text)
+                except ValueError as error:
+                    raise UserFailed(f"the stand-in user could not reply: {error}") from error
+                self.design_docs_seen = current_docs
+                again_design = {
+                    line_id: quote
+                    for line_id, quote in found_design.items()
+                    if _normalize_whitespace(quote) in self.design_quotes_said.get(line_id, set())
+                }
+                fresh_design = {
+                    line_id: quote
+                    for line_id, quote in found_design.items()
+                    if line_id not in again_design
+                }
+                reading = replace(reading, design_conflicts=fresh_design)
+                design = {
+                    "wording": DESIGN_WORDING,
+                    "files": sorted(changed_docs),
+                    "answer": json.loads(text),
+                    "against": fresh_design,
+                    "again": again_design,
+                    "truncated": truncated,
+                }
         decision = Decision("nothing-said") if blank_again else decide(reading)
         words: str | None
         shown: str | None = None
@@ -649,6 +848,7 @@ class SheetUser:
                 lines,
                 decision.kind == "yes",
                 seen_parts(self.sheet, reading.seen),
+                design_parts(self.sheet, reading.design_conflicts),
             )
             words = self._call("writer", WRITER_SYSTEM, content, None, calls).strip()
             if not words:
@@ -666,6 +866,7 @@ class SheetUser:
                 "corrected": list(decision.corrected),
                 "shown": shown,
                 "look": look,
+                **({"design": design} if self.sheet.reads_designs else {}),
                 "said": words,
                 "calls": [
                     {"step": step, "tokens": a.tokens.as_dict(), "seconds": a.seconds}
@@ -678,6 +879,8 @@ class SheetUser:
         if words is not None:
             self.replies += 1
         self.evidence_said.update(reading.seen)
+        for line_id, quote in reading.design_conflicts.items():
+            self.design_quotes_said.setdefault(line_id, set()).add(_normalize_whitespace(quote))
         return words
 
     def _write_line(self, line: dict[str, Any]) -> None:

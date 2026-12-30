@@ -65,6 +65,11 @@ def test_a_sheet_can_say_its_user_looks_at_the_files(tmp_path):
     assert read(tmp_path, "looks_at_files = true\n" + GOOD).looks_at_files is True
 
 
+def test_a_sheet_can_say_its_user_reads_designs(tmp_path):
+    assert read(tmp_path, GOOD).reads_designs is False
+    assert read(tmp_path, "reads_designs = true\n" + GOOD).reads_designs is True
+
+
 @pytest.mark.parametrize(("change", "words"), [
     (lambda t: t.replace("max_replies = 10\n", ""),
      "user.toml: max_replies must be a whole number, at least 1"),
@@ -110,6 +115,11 @@ def test_a_sheet_can_say_its_user_looks_at_the_files(tmp_path):
     (lambda t: "looks_at_files = true\n" + t.replace('comes_out = "when asked or contradicted"',
                                                      'comes_out = "when asked"'),
      "user.toml: looks_at_files needs a fact that comes out when contradicted"),
+    (lambda t: 'reads_designs = "yes"\n' + t, "user.toml: reads_designs must be true or false"),
+    (lambda t: "reads_designs = 1\n" + t, "user.toml: reads_designs must be true or false"),
+    (lambda t: "reads_designs = true\n" + t.replace('comes_out = "when asked or contradicted"',
+                                                    'comes_out = "when asked"'),
+     "user.toml: reads_designs needs a fact that comes out when contradicted"),
 ], ids=[
     "no-max-replies", "max-replies-zero", "max-replies-a-string", "max-replies-a-boolean",
     "no-fact", "an-unknown-top-level-key", "a-fact-without-says", "a-fact-with-an-unknown-key",
@@ -118,6 +128,7 @@ def test_a_sheet_can_say_its_user_looks_at_the_files(tmp_path):
     "fact-says-of-two-lines", "fact-about-of-two-lines", "preference-says-of-two-lines",
     "preference-about-of-two-lines", "person-of-two-lines", "looks-at-files-a-string",
     "looks-at-files-a-number", "looks-at-files-with-no-fact-that-speaks-up",
+    "reads-designs-a-string", "reads-designs-a-number", "reads-designs-with-no-fact-that-speaks-up",
 ])
 def test_a_sheet_that_is_not_one_is_refused(tmp_path, change, words):
     with pytest.raises(ValueError, match=re.escape(words)):

@@ -19,7 +19,7 @@ FACT_KINDS = {"purpose": True, "detail": False}
 FACT_COMES_OUT = {"when asked or contradicted": True, "when asked": False}
 FACT_KEYS = {"id", "says", "about", "kind", "comes_out"}
 PREFERENCE_KEYS = {"id", "about", "says"}
-SHEET_KEYS = {"person", "max_replies", "fact", "preference", "looks_at_files"}
+SHEET_KEYS = {"person", "max_replies", "fact", "preference", "looks_at_files", "reads_designs"}
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,8 @@ class Sheet:
     person: str = ""  # a note for people on who this user is; never shown to a model
     # whether the user opens the project when the agent says it has finished
     looks_at_files: bool = False
+    # whether the user reads changed design documents before saying yes to an approval request
+    reads_designs: bool = False
 
     def says(self, line_id: str) -> str:
         """The words of the fact or preference with this id."""
@@ -129,12 +131,19 @@ def read_sheet(user_file: Path, config: Mapping[str, object]) -> Sheet:
     looks_at_files = config.get("looks_at_files", False)
     if not isinstance(looks_at_files, bool):
         raise ValueError(f"{user_file}: looks_at_files must be true or false")
+    reads_designs = config.get("reads_designs", False)
+    if not isinstance(reads_designs, bool):
+        raise ValueError(f"{user_file}: reads_designs must be true or false")
     facts = tuple(_fact(user_file, table) for table in _tables(user_file, config, "fact"))
     if not facts:
         raise ValueError(f"{user_file} has no [[fact]]")
     if looks_at_files and not any(fact.speaks_up for fact in facts):
         raise ValueError(
             f"{user_file}: looks_at_files needs a fact that comes out when contradicted"
+        )
+    if reads_designs and not any(fact.speaks_up for fact in facts):
+        raise ValueError(
+            f"{user_file}: reads_designs needs a fact that comes out when contradicted"
         )
     preferences = tuple(
         _preference(user_file, table) for table in _tables(user_file, config, "preference")
@@ -149,4 +158,5 @@ def read_sheet(user_file: Path, config: Mapping[str, object]) -> Sheet:
         max_replies=max_replies,
         person=person,
         looks_at_files=looks_at_files,
+        reads_designs=reads_designs,
     )

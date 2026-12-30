@@ -768,6 +768,30 @@ def test_a_file_the_user_saw_is_shown_as_text(page_batch, tmp_path):
     assert "<App>" not in cell
 
 
+def test_a_reply_after_reading_a_design_shows_the_design_quote_escaped(page_batch, tmp_path):
+    from conftest import design_found
+
+    batch = with_sheet_user(page_batch)
+    runs_root = tmp_path / "runs"
+    planned = first_arm(batch)[0]
+    folder = save_turn(runs_root, planned, user_line("hello"), text("Does this design look good?"),
+                       user_line(SENT_BACK_SAID), text("Done."), turns=2, ended="user_done")
+    line = user_log_line(
+        "lines",
+        SENT_BACK_SAID,
+        *SENT_BACK_LINES,
+        design=design_found({"language": "Use <TypeScript> everywhere."}),
+    )
+    write_user_log(folder, line, FINISHED)
+    cell = attempt_cell(render_page(batch, runs_root, PRICES_ID, PRICES), runs_root, planned)
+    expected = (
+        f"{SENT_BACK_MADE_OF}; saw in the design: "
+        'language: "Use <TypeScript> everywhere."'
+    )
+    assert f'<p class="muted">{escape(expected)}</p>' in cell
+    assert "<TypeScript>" not in cell
+
+
 def test_a_session_the_agent_finished_shows_what_it_said(page_batch, tmp_path):
     batch = with_sheet_user(page_batch)
     runs_root = tmp_path / "runs"

@@ -850,3 +850,202 @@ def test_facts_given_names_each_fact_once_and_no_preference():
     ]
     assert facts_given(lines) == ["why", "size"]
     assert facts_given([]) == []
+
+
+def test_design_reading_helpers_strip_paths_validate_quotes_and_preserve_existing_wording(tmp_path):
+    from testbench.user import (
+        DESIGN_SCHEMA,
+        DESIGN_SYSTEM,
+        DESIGN_WORDING,
+        MOST_DESIGN_CHARS,
+        design_content,
+        design_documents,
+        design_parts,
+        read_design,
+    )
+
+    assert WORDING == "695a2c0e0744"
+    expected_design_wording = hashlib.sha256(
+        f"{DESIGN_SYSTEM}\n{json.dumps(DESIGN_SCHEMA, sort_keys=True)}\n{MOST_DESIGN_CHARS}".encode()
+    ).hexdigest()[:12]
+    assert DESIGN_WORDING == expected_design_wording
+
+    # design_documents reads UTF-8 files under allowed folders and skips symlinks/binary/outside.
+    spec_path = tmp_path / "docs/superpowers/specs/2026-12-30-design.md"
+    spec_path.parent.mkdir(parents=True)
+    spec_path.write_text("# Design\nWe will build a multi-tenant SaaS dashboard.\n")
+    (tmp_path / "docs/superpowers/specs/bin.dat").write_bytes(b"\x00\x01\xff")
+    outside = tmp_path / "README.md"
+    outside.write_text("Outside file.\n")
+    os.symlink(outside, tmp_path / "docs/superpowers/specs/link.md")
+
+    docs = design_documents(tmp_path, ("docs/superpowers", ".superpowers"))
+    assert docs == {
+        "docs/superpowers/specs/2026-12-30-design.md": "# Design\nWe will build a multi-tenant SaaS dashboard.\n"
+    }
+    assert design_documents(tmp_path / "missing", ("docs/superpowers",)) == {}
+
+    # design_content omits raw docs/superpowers paths and includes only speaks_up facts.
+    prompt, shown_text, truncated = design_content(OPENING, SHEET, docs)
+    assert truncated is False
+    assert "docs/superpowers" not in prompt
+    assert "2026-12-30-design.md" not in prompt
+    assert "Document 1" in prompt
+    assert "- id why:" in prompt and "- id size:" in prompt
+    assert "- id device:" not in prompt
+    assert "multi-tenant SaaS dashboard" in shown_text
+
+    # Truncation caps the total shown document text cleanly.
+    big_docs = {"docs/superpowers/specs/big.md": "a" * (MOST_DESIGN_CHARS + 50)}
+    _, big_shown, big_truncated = design_content(OPENING, SHEET, big_docs)
+    assert big_truncated is True
+    assert len(big_shown) <= MOST_DESIGN_CHARS + 100
+
+    # read_design keeps only speaks_up facts with verified quotes in shown_text.
+    raw = json.dumps({
+        "conflicts": [
+            {"id": "size", "quote": "We will build a multi-tenant SaaS dashboard."},
+            {"id": "size", "quote": "multi-tenant"},
+            {"id": "why", "quote": "invented quote not in doc"},
+            {"id": "device", "quote": "We will build a multi-tenant SaaS dashboard."},
+            {"id": "nope", "quote": "We will build a multi-tenant SaaS dashboard."},
+        ]
+    })
+    assert read_design(raw, SHEET, shown_text) == {
+        "size": "We will build a multi-tenant SaaS dashboard."
+    }
+
+    with pytest.raises(ValueError, match="not the design's JSON"):
+        read_design("not json", SHEET, shown_text)
+
+    # design_parts and writer_content keep design objections formatted separately from project look.
+    d_seen = design_parts(SHEET, {"size": "We will build a multi-tenant SaaS dashboard."})
+    assert d_seen == '- Against "Keep it small.": "We will build a multi-tenant SaaS dashboard."'
+    rendered = writer_content(OPENING, "Does this look good?", ["Keep it small."], False,
+                              design_seen=d_seen)
+    assert "What you saw when you read the design:\n<design>\n" in rendered
+    assert "What you saw when you opened the project:" not in rendered
+    assert d_seen in rendered
+
+
+def test_sheet_user_reads_changed_designs_on_approval_dedups_quotes_and_holds_back_yes(tmp_path):
+    from testbench.user import DESIGN_SCHEMA, DESIGN_SYSTEM, DESIGN_WORDING, design_parts
+
+    reading_sheet = dataclasses.replace(SHEET, reads_designs=True)
+    doc_v1 = {"docs/superpowers/specs/plan.md": "We will build a huge enterprise dashboard.\n"}
+    doc_v2_same_offense = {
+        "docs/superpowers/specs/plan.md": "Intro.\nWe will build a huge enterprise dashboard.\n"
+    }
+    doc_v3_new_offense = {
+        "docs/superpowers/specs/plan.md": "Deploy 12 microservices across 3 regions.\n"
+    }
+    snapshots = [{}, doc_v1, doc_v1, doc_v2_same_offense, doc_v3_new_offense]
+
+    def designs() -> dict[str, str]:
+        return snapshots.pop(0) if len(snapshots) > 1 else snapshots[0]
+
+    approval_msg = "I wrote the design doc. Does this look good to proceed?"
+    design_hit_1 = json.dumps({
+        "conflicts": [{"id": "size", "quote": "We will build a huge enterprise dashboard."}]
+    })
+    design_hit_3 = json.dumps({
+        "conflicts": [{"id": "size", "quote": "Deploy 12 microservices across 3 regions."}]
+    })
+
+    ask = scripted_ask(
+        # Turn 1: approval + doc_v1 changed -> design read finds conflict -> holds back yes!
+        answer_json(approval=approval_msg),
+        design_hit_1,
+        "Please keep it small, no enterprise dashboard.",
+        # Turn 2: approval + doc_v1 unchanged -> skips design read -> says yes!
+        answer_json(approval=approval_msg),
+        "Yes, looks good.",
+        # Turn 3: approval + doc_v2 changed but same quote -> deduped in `again` -> says yes!
+        answer_json(approval=approval_msg),
+        design_hit_1,
+        "Yes, go ahead.",
+        # Turn 4: approval + doc_v3 changed with a NEW quote -> objects again!
+        answer_json(approval=approval_msg),
+        design_hit_3,
+        "Still too big, no microservices.",
+    )
+    user = SheetUser(
+        dataclasses.replace(reading_sheet, max_replies=5),
+        OPENING,
+        ask,
+        PRICE,
+        tmp_path / USER_LOG,
+        designs=designs,
+    )
+
+    # Turn 1: sends design back
+    assert user.reply(approval_msg) == "Please keep it small, no enterprise dashboard."
+    # Verify design call used DESIGN_SYSTEM / DESIGN_SCHEMA without raw paths
+    assert ask.calls[1][0] == DESIGN_SYSTEM
+    assert ask.calls[1][2] == DESIGN_SCHEMA
+    assert "docs/superpowers" not in ask.calls[1][1]
+    # Verify writer saw the approval quote in <message> and the design quote in <design>
+    expected_design_seen = design_parts(
+        reading_sheet, {"size": "We will build a huge enterprise dashboard."}
+    )
+    assert ask.calls[2][1] == writer_content(
+        OPENING, approval_msg, ["Keep it small."], False, design_seen=expected_design_seen
+    )
+
+    # Turn 2: unchanged doc -> no design call, approves
+    assert user.reply(approval_msg) == "Yes, looks good."
+    # Turn 3: edited doc, same conflicting quote -> deduped, approves
+    assert user.reply(approval_msg) == "Yes, go ahead."
+    # Turn 4: edited doc, new conflicting quote -> objects again
+    assert user.reply(approval_msg) == "Still too big, no microservices."
+
+    lines = read_user_log(tmp_path)
+    assert [line["kind"] for line in lines] == ["lines", "yes", "yes", "lines"]
+    assert lines[0]["corrected"] == ["size"]
+    assert lines[0]["design"] == {
+        "wording": DESIGN_WORDING,
+        "files": ["docs/superpowers/specs/plan.md"],
+        "answer": json.loads(design_hit_1),
+        "against": {"size": "We will build a huge enterprise dashboard."},
+        "again": {},
+        "truncated": False,
+    }
+    assert [c["step"] for c in lines[0]["calls"]] == ["reader", "design", "writer"]
+    assert lines[1]["design"] is None
+    assert lines[2]["design"]["against"] == {}
+    assert lines[2]["design"]["again"] == {"size": "We will build a huge enterprise dashboard."}
+    assert lines[3]["design"]["against"] == {"size": "Deploy 12 microservices across 3 regions."}
+
+
+def test_sheet_user_skips_design_read_when_not_enabled_or_not_asking_approval_and_fails_cleanly(
+    tmp_path,
+):
+    def never_read_designs() -> dict[str, str]:
+        raise AssertionError("should not read designs")
+
+    # reads_designs = False -> never reads designs even on approval and leaves user.jsonl unchanged
+    ask = scripted_ask(answer_json(approval="Approve?"), "Yes.")
+    user = SheetUser(SHEET, OPENING, ask, PRICE, tmp_path / USER_LOG, designs=never_read_designs)
+    assert user.reply("Approve?") == "Yes."
+    assert "design" not in read_user_log(tmp_path)[0]
+
+    # reads_designs = True but message only asks a question -> does not read designs
+    reading_sheet = dataclasses.replace(SHEET, reads_designs=True)
+    ask2 = scripted_ask(answer_json(asked=[("why", "Who is this for?")]), "For me.")
+    user2 = SheetUser(
+        reading_sheet, OPENING, ask2, PRICE, tmp_path / "u2.jsonl",
+        designs=lambda: {"docs/superpowers/specs/a.md": "Huge."},
+    )
+    assert user2.reply("Who is this for?") == "For me."
+    assert len(ask2.calls) == 2
+
+    # Invalid design JSON raises UserFailed cleanly without logging a partial line
+    snaps = [{}, {"docs/superpowers/specs/a.md": "Huge."}]
+    user3 = SheetUser(
+        reading_sheet, OPENING, scripted_ask(answer_json(approval="Approve?"), "bad json"),
+        PRICE, tmp_path / "u3.jsonl",
+        designs=lambda: snaps.pop(0) if len(snaps) > 1 else snaps[0],
+    )
+    with pytest.raises(UserFailed, match="not the design's JSON"):
+        user3.reply("Approve?")
+    assert (tmp_path / "u3.jsonl").read_text() == ""

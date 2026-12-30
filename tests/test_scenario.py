@@ -182,3 +182,23 @@ def test_a_stopping_point_is_allowed_with_a_sheet(tmp_path):
 def test_a_scenario_with_no_user_file_has_no_sheet(tmp_path):
     scenario = load_scenario(make(tmp_path / "demo", **BASE))
     assert scenario.sheet is None and scenario.replies is None
+
+
+def test_reads_designs_requires_non_empty_stop_when_files_change_outside(tmp_path):
+    reads_sheet = "reads_designs = true\n" + SHEET_TOML
+    no_folders = make(tmp_path / "none", **{**BASE, "user.toml": reads_sheet})
+    with pytest.raises(ValueError, match="stop_when_files_change_outside"):
+        load_scenario(no_folders)
+
+    empty_toml = BASE["scenario.toml"] + "stop_when_files_change_outside = []\n"
+    empty_folders = make(
+        tmp_path / "empty", **{**BASE, "scenario.toml": empty_toml, "user.toml": reads_sheet}
+    )
+    with pytest.raises(ValueError, match="stop_when_files_change_outside"):
+        load_scenario(empty_folders)
+
+    ok_toml = BASE["scenario.toml"] + 'stop_when_files_change_outside = ["docs/superpowers"]\n'
+    ok_scenario = load_scenario(
+        make(tmp_path / "ok", **{**BASE, "scenario.toml": ok_toml, "user.toml": reads_sheet})
+    )
+    assert ok_scenario.sheet is not None and ok_scenario.sheet.reads_designs is True

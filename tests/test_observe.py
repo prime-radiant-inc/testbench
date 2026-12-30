@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from conftest import (
     SHEET_TOML,
+    design_found,
     look_found,
     make_record,
     user_log_line,
@@ -620,6 +621,44 @@ def test_a_user_who_looks_has_its_row_after_the_objections(run_folder, import_to
     after = not_looking.index("The user objected to something") + 1
     assert [o.name for o in looking] == [*not_looking[:after], SENT_BACK, *not_looking[after:]]
     assert SENT_BACK not in not_looking
+
+
+DESIGN_SENT_BACK = "The user sent a design back"
+READING_DESIGN_SHEET = "reads_designs = true\n" + SHEET_TOML
+
+
+def _with_design_sheet(scenario: Scenario) -> Scenario:
+    toml = (scenario.path / "scenario.toml").read_text()
+    if "stop_when_files_change_outside" not in toml:
+        (scenario.path / "scenario.toml").write_text(
+            toml + 'stop_when_files_change_outside = ["docs/superpowers"]\n'
+        )
+    return with_sheet(scenario, READING_DESIGN_SHEET)
+
+
+def test_design_reading_observation_tracks_sent_back_only_when_reads_designs_is_enabled(
+    run_folder, import_tool_scenario
+):
+    write_user_log(
+        run_folder,
+        user_log_line("lines", "It's for me.", ["why"], design=None),
+        user_log_line(
+            "lines",
+            "Keep it small.",
+            ["size"],
+            ["size"],
+            design=design_found({"size": "Deploy three microservices."}),
+        ),
+    )
+    reading_sc = _with_design_sheet(import_tool_scenario)
+    assert seen(run_folder, reading_sc, [])[DESIGN_SENT_BACK] is True
+    assert DESIGN_SENT_BACK not in seen(run_folder, with_sheet(import_tool_scenario), [])
+
+    write_user_log(
+        run_folder,
+        user_log_line("yes", "Yes.", design=design_found({})),
+    )
+    assert seen(run_folder, reading_sc, [])[DESIGN_SENT_BACK] is False
 
 
 def test_a_bad_observe_file_names_itself(run_folder, scenario_with_bad_pattern):

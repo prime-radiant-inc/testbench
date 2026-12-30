@@ -360,13 +360,17 @@ def _made_of(user_line: dict[str, Any]) -> str:
     if user_line["kind"] != "lines":
         return MADE_OF[user_line["kind"]]
     objecting = user_line["corrected"]
-    # A line has no "look" key when a user that never looks wrote it, and "look" is null when
-    # the user did not look for that reply.
+    # A line has no "look" or "design" key when written by an older user, and null when skipped.
     against = (user_line.get("look") or {}).get("against") or {}
     saw = "; ".join(f"{line_id}: {_evidence(entries)}" for line_id, entries in against.items())
+    design_against = (user_line.get("design") or {}).get("against") or {}
+    design_saw = "; ".join(
+        f'{line_id}: "{quote}"' for line_id, quote in design_against.items()
+    )
     return f"from the sheet: {', '.join(user_line['lines'])}" + (
         f" (objecting: {', '.join(objecting)})" if objecting else "") + (
-        f"; saw in the project: {saw}" if saw else "")
+        f"; saw in the project: {saw}" if saw else "") + (
+        f"; saw in the design: {design_saw}" if design_saw else "")
 
 
 def _turn(events: Sequence[Event], user_lines: Sequence[dict[str, Any]]) -> str:

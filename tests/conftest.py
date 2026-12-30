@@ -345,15 +345,18 @@ NO_LOOK_KEY = object()
 
 def user_log_line(kind: str, said: str | None, lines: Sequence[str] = (),
                   corrected: Sequence[str] = (), spend_usd: float = 0.01,
-                  answer: object = None, look: object = NO_LOOK_KEY) -> dict[str, object]:
-    """One line of a user log, as `SheetUser.reply` writes it, with `look`, what the user saw
-    when it looked at the project (None when it did not look), when `look` is given."""
+                  answer: object = None, look: object = NO_LOOK_KEY,
+                  design: object = NO_LOOK_KEY) -> dict[str, object]:
+    """One line of a user log, as `SheetUser.reply` writes it, with `look` and `design` when
+    given."""
     line: dict[str, object] = {
         "heard": "...", "answer": answer, "kind": kind, "lines": list(lines),
         "corrected": list(corrected), "said": said, "calls": [], "spend_usd": spend_usd,
         "seconds": 1.0}
     if look is not NO_LOOK_KEY:
         line["look"] = look
+    if design is not NO_LOOK_KEY:
+        line["design"] = design
     return line
 
 
@@ -361,6 +364,12 @@ def look_found(against: dict[str, list[str]]) -> dict[str, object]:
     """A look at the project's files that found `against`."""
     return {"wording": "w", "files": ["src/App.jsx", "src/main.jsx"], "answer": {"conflicts": []},
             "against": against, "again": {}, "more_files": 0}
+
+
+def design_found(against: dict[str, str]) -> dict[str, object]:
+    """A design read that found `against`."""
+    return {"wording": "dw", "files": ["docs/superpowers/specs/design.md"],
+            "answer": {"conflicts": []}, "against": against, "again": {}, "truncated": False}
 
 
 def write_user_log(run_folder: Path, *lines: dict[str, object]) -> None:
