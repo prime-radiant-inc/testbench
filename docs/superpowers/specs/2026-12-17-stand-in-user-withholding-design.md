@@ -1,8 +1,8 @@
 # Stand-in user: vague answers to broad questions, and reading a design before approving it
 
 **Date:** 2026-12-17
-**Status:** Draft for discussion. Nothing here is implemented.
-**Depends on:** #1 (the seven hidden-intent scenarios) and #2 (the "Facts the user gave" row).
+**Status:** Agreed (2026-12-30). Step 0 and Change B approved; Change A gated on Step 0 logs.
+**Depends on:** #1 (the seven hidden-intent scenarios) and #2 (the "Facts the user gave" row) in `testbench-archive`, both now on `main`.
 
 Nothing in this document authorizes live API spend.
 
@@ -36,15 +36,17 @@ that released each scenario's `why` tells us how often a broad question did it.
 - If broad questions rarely release the purpose, drop change A.
 - If they often do, the quotes are the start of the labelled set change A needs.
 
-This is the only step here that costs money, and it needs a spend cap agreed first.
+This single run also serves as the baseline before Change B turns `reads_designs` on for the
+hidden-intent sheets. Approved at the existing `$80` cap in `batches/brainstorming-hidden-intent.toml`.
 
 ## Change A: facts that need a concrete question
 
 ### Sheet
 
 - A third value for a fact's `comes_out`: `"when asked concretely"`. Such a fact does not speak
-  up when contradicted. The existing two values keep their meaning, so no existing sheet
-  changes behaviour.
+  up when contradicted (review each sheet before switching a `"when asked or contradicted"` fact,
+  since it will stop correcting explicit assumptions on that fact). The existing two values keep
+  their meaning, so no existing sheet changes behaviour.
 - A new optional sheet key, `vague`: one line, the user's words when a broad question touches
   such a fact, such as `vague = "Just want to track habits better, I guess."` A sheet with a
   `"when asked concretely"` fact must have it.
@@ -77,9 +79,10 @@ never shown the held-back fact, so it cannot leak.
 
 ### Cost
 
-- `READER_SYSTEM` and `READER_SCHEMA` change, so `WORDING` changes. Runs collected before and
-  after are not comparable on anything the user's replies affect, and the noise batches would
-  need running again before a difference is called on those rows.
+- Scope the extended `READER_SYSTEM` and `READER_SCHEMA` (with a separate wording hash) to
+  sheets that declare at least one `"when asked concretely"` fact. Sheets without such facts
+  keep the existing reader prompt, schema, and `WORDING` hash, so earlier runs and existing
+  noise batches stay comparable.
 - One reader call per reply, as now. No new model call.
 - About 150 lines in `testbench/sheet.py`, `testbench/user.py`, `testbench/observe.py` and
   `testbench/page.py`, plus tests.
@@ -89,9 +92,11 @@ never shown the held-back fact, so it cannot leak.
 Whether the reader can tell broad from concrete reliably. Before any batch is trusted:
 
 - Build a labelled set of about 60 real agent questions from Step 0's logs and the October
-  transcripts, each marked broad or concrete for a named fact by a person.
-- Run the reader over it. Agree the bar first; I would propose 90% agreement with no fact
-  released by a question a person marked broad.
+  transcripts, each marked broad or concrete for a named fact by a person (double-checking any
+  borderline items).
+- Run the reader over it. Bar: at least 90% overall agreement, zero false releases on
+  unambiguously broad questions, and at least 85% recall on concrete questions (so the reader
+  cannot pass by marking everything broad).
 - If the reader misses the bar, do not ship change A.
 
 ## Change B: reading the design before saying yes
@@ -114,13 +119,17 @@ When the reader finds the message asks for approval, the sheet reads designs, an
 the scenario's `stop_when_files_change_outside` folders has changed since the user last read:
 
 - a `design` model step is shown the facts that speak up and the changed documents' text, up to
-  a fixed length;
+  a fixed length, labelled neutrally (e.g. `Document 1`) without raw `docs/superpowers/...`
+  file paths so arm leakage stays minimal;
 - it names each fact the text goes against, with a quote copied from the document;
 - a hit is kept only when its quote is found in the document, as `read_answer` does for the
   message.
 
-Those facts join `reading.seen`, so `decide` says them as objections and holds back the yes,
-exactly as it does after a look. A fact is objected to once on the same quote.
+Those facts enter `decide` as objections and hold back the yes, exactly like contradicted facts
+and look findings, while keeping their own writer-context formatting (showing the quoted passage
+from the design rather than overloading the file-name formatter in `seen_parts`). A fact is
+objected to once on the same quote. Real relative file paths are still logged in `user.jsonl`
+under `design.files`.
 
 ### What it does not do
 
@@ -149,9 +158,13 @@ agent over the final document, with the sheet, after the run. It is out of scope
 3. Change A, only if Step 0 shows broad questions release the purpose and the reader clears the
    labelled set.
 
-## Open questions
+## Decisions
 
-- Is 90% with no false release the right bar for the reader in change A?
-- Should the seven hidden-intent sheets turn `reads_designs` on as soon as change B lands, or
-  run once without it first for a baseline?
-- Is grading omissions from the final design (the reader-agent check) wanted next, or later?
+- **Reader bar for change A:** >=90% overall agreement, zero false releases on unambiguously
+  broad questions, and >=85% recall on concrete questions, with the extended prompt scoped to
+  sheets that declare `"when asked concretely"` facts.
+- **Hidden-intent baseline vs `reads_designs`:** Run Step 0 once without `reads_designs` first
+  to establish the baseline and gather broad-question logs, then enable `reads_designs` once
+  Change B lands.
+- **Final-design omission grading:** Prioritize next, right after Step 0 and Change B (and
+  potentially ahead of Change A if Step 0 shows broad questions rarely leak `why`).
