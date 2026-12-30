@@ -735,6 +735,57 @@ def test_opened_skills_handles_mixed_codex_bootstrap_all_five_harnesses_and_excl
     assert "Loaded an expected skill" not in tdd_map
 
 
+def test_opened_skills_detects_new_superpowers_skills_from_prefix_or_plugin_paths_and_excludes_non_plugin_reads(
+    run_folder, tmp_path
+):
+    none_scenario = scenario_with(tmp_path / "none", "any_skill = true\n")
+    new_skill_events = [
+        Event("tool", "Skill", "superpowers:implementing-a-fixed-spec"),
+        Event("tool", "Read", "/opt/superpowers/skills/new-claude-skill/SKILL.md"),
+        Event(
+            "tool",
+            "view_file",
+            "/run/native/gemini/antigravity-cli/plugins/superpowers/skills/new-agy-skill/SKILL.md",
+        ),
+        Event(
+            "tool",
+            "shell",
+            "cat /run/native/codex/plugins/cache/superpowers-dev/superpowers/7.1.0/skills/new-codex-skill/SKILL.md",
+        ),
+        Event("tool", "ReadFile", "/opt/superpowers/skills/new-kimi-skill/SKILL.md"),
+        Event("tool", "read", "/opt/superpowers/skills/new-pi-skill/SKILL.md"),
+    ]
+    assert opened_skills(new_skill_events) == {
+        "implementing-a-fixed-spec",
+        "new-claude-skill",
+        "new-agy-skill",
+        "new-codex-skill",
+        "new-kimi-skill",
+        "new-pi-skill",
+    }
+    for event in new_skill_events:
+        assert seen(run_folder, none_scenario, [event])["Opened any skill"] is True
+
+    sub_scenario = scenario_with(tmp_path / "sub", "any_subagent_skill = true\n")
+    sub_event = Event("tool", "Skill", "superpowers:implementing-a-fixed-spec", sub=True)
+    assert seen(run_folder, sub_scenario, [sub_event])["Sub-agent read any Superpowers skill"] is True
+
+    excluded = [
+        Event("tool", "Skill", "commit"),
+        Event("tool", "Skill", "other-plugin:implementing-a-fixed-spec"),
+        Event("tool", "Skill", "superpowers:"),
+        Event("tool", "Skill", "superpowers:implementing-a-fixed-spec", ok=False),
+        Event("tool", "view_file", "/home/agent/.gemini/antigravity-cli/builtin/skills/custom/SKILL.md"),
+        Event("tool", "shell", "cat /run/native/codex/skills/.system/skill-creator/SKILL.md"),
+        Event("tool", "shell", "cat /run/native/codex/skills/custom/SKILL.md"),
+        Event("tool", "Read", "/work/skills/custom-skill/SKILL.md"),
+        Event("tool", "Read", "/work/skills/brainstorming/SKILL.md"),
+        Event("tool", "Read", "/opt/superpowers/skills/../../work/skills/custom-skill/SKILL.md"),
+    ]
+    assert opened_skills(excluded) == set()
+    assert seen(run_folder, none_scenario, excluded)["Opened any skill"] is False
+
+
 @pytest.mark.parametrize("name", ["claude-code", "codex", "agy", "kimi", "pi", "stub"])
 def test_a_missing_stream_has_no_events(tmp_path, name):
     assert get_harness(name).events(tmp_path) == []
