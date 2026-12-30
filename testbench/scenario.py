@@ -134,6 +134,11 @@ def load_scenario(path: Path) -> Scenario:
     opening = _required_file(path, "opening.md").read_text()
     checks = config.get("checks", {})
     user = _user(path)
+    stopping_point = _stopping_point(path, config, user)
+    if isinstance(user, Sheet) and user.reads_designs and not stopping_point:
+        raise ValueError(
+            f"{scenario_file}: reads_designs needs non-empty stop_when_files_change_outside"
+        )
     return Scenario(
         name=path.name,
         path=path,
@@ -144,6 +149,6 @@ def load_scenario(path: Path) -> Scenario:
         checks_network=_checks_network(scenario_file, checks),
         content_hash=content_hash(path),
         replies=user if isinstance(user, tuple) else None,
-        stop_when_files_change_outside=_stopping_point(path, config, user),
+        stop_when_files_change_outside=stopping_point,
         sheet=user if isinstance(user, Sheet) else None,
     )

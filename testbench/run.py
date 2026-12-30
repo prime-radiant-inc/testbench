@@ -81,6 +81,7 @@ from testbench.user import (
     Ask,
     SheetUser,
     append_user_call,
+    design_documents,
     heard,
     project_files,
     read_user_calls_spend,
@@ -202,6 +203,7 @@ def _conversation_user(
     """The scenario's user: one who answers from its sheet, one who says its replies, or none
     for a one-message scenario."""
     if scenario.sheet is not None:
+        stop_folders = scenario.stop_when_files_change_outside
         return SheetUser(
             scenario.sheet,
             scenario.opening if opening is None else opening,
@@ -209,6 +211,11 @@ def _conversation_user(
             ctx.prices[USER_MODEL],
             folder / USER_LOG,
             files=lambda: project_files(folder / "workspace"),
+            designs=(
+                (lambda: design_documents(folder / "workspace", stop_folders))
+                if stop_folders
+                else None
+            ),
             record_calls=False,
         )
     if scenario.replies is not None:

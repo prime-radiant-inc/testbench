@@ -370,3 +370,40 @@ def test_commit_fixture_and_write_workspace_diff_in_docker(tmp_path):
     finally:
         if started:
             confirm_removed(cname)
+
+
+def test_conversation_user_wires_design_documents_reader_from_stop_folders(tmp_path):
+    from conftest import SHEET_TOML
+
+    from testbench.scenario import load_scenario
+    from testbench.usage import Price
+    from testbench.user import USER_MODEL, SheetUser
+
+    sdir = tmp_path / "scenario"
+    sdir.mkdir()
+    (sdir / "scenario.toml").write_text(
+        'time_limit_seconds = 600\nstop_when_files_change_outside = ["docs/superpowers"]\n'
+    )
+    (sdir / "opening.md").write_text("Build a tracker.\n")
+    (sdir / "user.toml").write_text("reads_designs = true\n" + SHEET_TOML)
+    scenario = load_scenario(sdir)
+
+    run_folder = tmp_path / "run"
+    ws_doc = run_folder / "workspace/docs/superpowers/specs/design.md"
+    ws_doc.parent.mkdir(parents=True)
+    ws_doc.write_text("# Draft\nEnterprise multi-tenant suite.\n")
+
+    ctx = run.RunContext(
+        runs_root=tmp_path / "runs",
+        keys={"ANTHROPIC_API_KEY": "sk-test"},
+        prices={USER_MODEL: Price(4.0, 0.2, 5.0, 20.0)},
+        prices_id="test",
+        superpowers_repo=None,
+        cache_root=tmp_path / "cache",
+    )
+    user = run._conversation_user(scenario, ctx, run_folder)
+    assert isinstance(user, SheetUser)
+    assert user.designs is not None
+    assert user.designs() == {
+        "docs/superpowers/specs/design.md": "# Draft\nEnterprise multi-tenant suite.\n"
+    }

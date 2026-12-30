@@ -260,6 +260,10 @@ def _user_observations(run_folder: Path, scenario: Scenario) -> list[Observation
         Observation("The user sent the finished project back",
                     any((line.get("look") or {}).get("against") for line in user_lines)),
     ] if sheet.looks_at_files else []
+    design_sent_back = [
+        Observation("The user sent a design back",
+                    any((line.get("design") or {}).get("against") for line in user_lines)),
+    ] if sheet.reads_designs else []
     return [
         *about_purpose,
         Observation("The user said yes to something",
@@ -267,6 +271,7 @@ def _user_observations(run_folder: Path, scenario: Scenario) -> list[Observation
         Observation("The user objected to something",
                     any(line["corrected"] for line in user_lines)),
         *sent_back,
+        *design_sent_back,
         Observation("The user had no answer to something",
                     any(line["kind"] in ("no-preference", "not-sure") for line in user_lines)),
         Observation("The user reached its limit of replies",
