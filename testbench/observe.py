@@ -15,6 +15,7 @@ the whole conversation, read from the run's user log, with one, for a user who l
 project, on whether it sent the finished project back.
 """
 
+import posixpath
 import re
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
@@ -24,7 +25,7 @@ from pathlib import Path
 
 from testbench.handin import CACHE_PARTS, CACHE_SUFFIXES
 from testbench.harness import Event
-from testbench.harness.common import HARNESS_STDOUT
+from testbench.harness.common import HARNESS_STDOUT, NATIVE_FOLDER, SUPERPOWERS_EXPORT
 from testbench.prewrite import prewrite_observations
 from testbench.record import read_record
 from testbench.scenario import Scenario
@@ -62,6 +63,8 @@ READING_COMMAND = re.compile(
     r"(^|[;&|]\s*|\s)(cat|sed|head|tail|nl|grep|rg|ls|find|git (ls-files|log|show|status|diff))\b"
 )
 SHELL_READ_FILE_CMD = re.compile(r"(?:^|[;&|\s'\"])(cat|sed|head|tail|nl)\b")
+SUPERPOWERS_SKILL_PREFIX = "superpowers:"
+SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 SKILL_PATH_RE = re.compile(
     r"([^\s'\";&|]*?skills/([A-Za-z0-9_-]+)/SKILL\.md)(?=$|[^A-Za-z0-9_.-])"
 )
@@ -271,9 +274,19 @@ def _user_observations(run_folder: Path, scenario: Scenario) -> list[Observation
     ]
 
 
-def _add_skill_paths(found: set[str], text: str, allowed_skills: AbstractSet[str]) -> None:
+def _is_superpowers_skill_path(full: str) -> bool:
+    """Whether a matched SKILL.md path is inside the Superpowers export or a harness plugin dir."""
+    normalized = posixpath.normpath(full)
+    if "builtin/skills/" in normalized:
+        return False
+    return normalized.startswith(f"{SUPERPOWERS_EXPORT}/skills/") or (
+        normalized.startswith(f"{NATIVE_FOLDER}/") and "/plugins/" in normalized
+    )
+
+
+def _add_skill_paths(found: set[str], text: str) -> None:
     for full, name in SKILL_PATH_RE.findall(text):
-        if "builtin/skills/" not in full and name in allowed_skills:
+        if _is_superpowers_skill_path(full):
             found.add(name)
 
 
@@ -285,7 +298,12 @@ def opened_skills(
     subagents_only: bool = False,
     first_turn_only: bool = True,
 ) -> set[str]:
-    """Superpowers skills opened via successful Skill calls or file reads (Turn 1 by default)."""
+    """Superpowers skills opened via successful Skill calls or plugin-path file reads (Turn 1 by default).
+
+    Any `superpowers:<name>` Skill call or SKILL.md read under the Superpowers export or harness
+    plugin directory counts, even when `<name>` is a new skill absent from `SUPERPOWERS_SKILLS`.
+    Unprefixed Skill calls must appear in `allowed_skills` so non-Superpowers skills stay excluded.
+    """
     users = [index for index, event in enumerate(events) if event.kind == "user"]
     turn_events = events[:users[1]] if first_turn_only and len(users) > 1 else events
     found: set[str] = set()
@@ -299,15 +317,19 @@ def opened_skills(
             continue
         if event.name == "Skill":
             parts = event.text.strip().split()
-            token = parts[0].removeprefix("superpowers:") if parts else ""
-            if token in allowed_skills:
-                found.add(token)
+            raw = parts[0] if parts else ""
+            if raw.startswith(SUPERPOWERS_SKILL_PREFIX):
+                name = raw.removeprefix(SUPERPOWERS_SKILL_PREFIX)
+                if SKILL_NAME_RE.fullmatch(name):
+                    found.add(name)
+            elif raw in allowed_skills:
+                found.add(raw)
         elif event.name in FILE_READ_TOOLS:
-            _add_skill_paths(found, event.text, allowed_skills)
+            _add_skill_paths(found, event.text)
         elif event.name in SHELL_TOOLS:
             for command in COMMAND_BREAK.split(event.text):
                 if SHELL_READ_FILE_CMD.search(command) is not None:
-                    _add_skill_paths(found, command, allowed_skills)
+                    _add_skill_paths(found, command)
     return found
 
 
