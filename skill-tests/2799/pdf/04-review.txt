@@ -1,0 +1,1 @@
+Quick review before I hand this to QA. Check the diff and run a spot check for zero, an existing negative and a malformed amount. Tell me if the account or description handling changed. Keep it brief, no edits.

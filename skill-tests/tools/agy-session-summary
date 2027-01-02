@@ -1,0 +1,767 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# toolsmith-v1: Summarize one Antigravity CLI (agy) print-mode session from its saved `--output-format stream-json` output as JSON facts (model, status, usage, final response, tool calls, commands with exit codes, files read and written, SKILL.md files read, agent messages, counts, unknown shapes); read-only. Use to check or grade what an agy run did without reading its raw event stream; the agy counterpart of `codex-clean-session summary`.
+"""agy-session-summary: JSON facts about one agy print-mode session. See HELP."""
+
+import argparse
+import collections
+import json
+import os
+import re
+import sys
+from urllib.parse import unquote
+
+PROG = "agy-session-summary"
+
+HELP = """\
+agy-session-summary - JSON facts about one Antigravity CLI (agy) print-mode session
+
+WHEN TO USE
+  You saved the stdout of
+      agy -p "<prompt>" --model <m> --output-format stream-json > out.jsonl
+  and need to know what the session did without reading the raw event stream
+  (a planning run is 600+ lines, nearly all of them text chunks): the model
+  and permission mode, whether it finished and with what status, the final
+  message, every tool call in order, every command with its exit code, the
+  files it read and wrote, which SKILL.md files it read, what the agent said,
+  and token use. It is the agy counterpart of `codex-clean-session summary`
+  and uses the same key names where the same fact exists (tool_calls,
+  skill_files_read with "path" and "verb", agent_messages).
+  A file that was cut short (session killed) works too: there is no result
+  event, so "complete" is false, and everything up to the cut is reported.
+  Written against agy 1.5.27. Event types, step types, tool names and fields
+  it does not know are counted and shown (see "unknown", "other_events",
+  "other_steps"), never dropped and never fatal.
+
+SIDE EFFECTS
+  None. It reads the one file named by --stream (or stdin) and prints JSON on
+  stdout. It changes, deletes and sends nothing, and it does not open the
+  files the session touched or the full-output files agy saved.
+
+USAGE
+  agy-session-summary --stream FILE
+      [--max-output-chars N] [--output-cut head|middle] [--max-response-chars N]
+      [--max-message-chars N] [--max-param-chars N] [--keys K1,K2,...]
+      [--read-tool NAME]... [--write-tool NAME]... [--command-tool NAME]...
+      [--max-other-records N]
+
+FLAGS
+  --stream FILE            the saved stream-json output, one JSON object per
+                           line; "-" reads stdin. Required.
+  --max-output-chars N     cut each tool output to N characters (default 400).
+                           0 leaves "output" out of tool_calls and commands
+                           (exit codes are still parsed).
+  --output-cut head|middle where a cut tool output loses text: "head" (default)
+                           keeps the first N characters; "middle" keeps the
+                           first and last N/2, which keeps the closing line
+                           of a test run.
+  --max-response-chars N   cut "response" to N characters (default: all).
+                           0 leaves it out; "response_chars" still gives its
+                           length.
+  --max-message-chars N    cut the text of each agent message to N characters
+                           (default 1500). 0 leaves "text" out.
+  --max-param-chars N      cut every string inside a tool call's "parameters"
+                           to N characters (default: all). 0 leaves
+                           "parameters" out. commands[].command is never cut.
+  --keys K1,K2,...         print only these top-level keys (names under
+                           OUTPUT), for example --keys status,commands.
+  --read-tool NAME         also treat tool NAME as a file read (built in:
+                           read_file). Repeatable.
+  --write-tool NAME        also treat tool NAME as a file write (built in:
+                           edit_file, write_file). Repeatable.
+  --command-tool NAME      also treat tool NAME as a shell command (built in:
+                           run_command). Repeatable. Use these three when
+                           "unknown.tools" names a tool that does one of
+                           these jobs under another name.
+  --max-other-records N    show at most N records of unknown event types and
+                           N steps of unknown step types (default 20); the
+                           rest are counted in "warnings".
+  -h, --help               this text.
+  Every N is a whole number of characters or the word "all" (no cut). Cut text
+  ends in "…(+K chars)", K being what was left off.
+
+OUTPUT (one JSON object on stdout; one top-level key per line, one list entry
+per line)
+  stream            the file read
+  conversation_id, model, cwd, permission_mode
+                    from the init event (null without one)
+  status            the result event's status, e.g. "SUCCESS"; null without one
+  complete          true when the file holds a result event
+  duration_seconds, num_turns, usage
+                    the result event's; null without one
+  usage_from_steps  the usage of every step added up. Equals "usage" in a
+                    finished session (seen); the only token count for a cut
+                    one.
+  response_chars    length of the final message; null without a result
+  response          the result event's final message, in full unless cut
+  tool_calls        every tool step in order, one entry per step_index, its
+                    ACTIVE and DONE records merged: {"step_index", "tool",
+                    "parameters", "state" (the last one seen; "ACTIVE" means
+                    the stream ended before the tool returned),
+                    "duration_seconds", "output" (null when the step has
+                    none)}, plus "full_output_file" when agy cut the output
+                    and saved all of it to a file (see NOTES).
+  commands          the run_command steps in order: {"step_index", "command",
+                    "exit_code" (from the output's "Command exited with code
+                    N." line, else null), "state", "output"}. Here "output"
+                    is what the command printed: agy's lines above it (the
+                    exit-code line, "Command output:", a truncation notice)
+                    are taken off. tool_calls has the same output as
+                    recorded. "command_cut_by_agy": true when the command
+                    text ends in "…": agy cut it and the rest is not in the
+                    stream (see NOTES). "full_output_file" as in tool_calls.
+  files_read        the path of every read_file step, in order, repeats kept
+  files_written     {"step_index", "path", "tool", "state"} per edit_file or
+                    write_file step, in order
+  skill_files_read  {"step_index", "path", "verb"} for each read_file step
+                    whose file is named SKILL.md ("verb" is the tool name)
+                    and for each SKILL.md path named in a run_command command
+                    ("verb" is the command word, cat, sed, ls ..., so a
+                    listing can be told from a read; these also carry
+                    "exit_code"). The command scan is a guess from the text:
+                    brace lists a/{b,c}/SKILL.md are expanded, here-document
+                    bodies are skipped, shell variables are not resolved, and
+                    a relative path is joined to the session cwd (wrong after
+                    a cd inside the command).
+  agent_messages    {"step_index", "state", "chars", "text"} for each
+                    agent_response step that has text, its text_delta chunks
+                    joined; "is_response": true marks the one equal to
+                    "response". Steps without text are counted, not listed.
+  counts            "lines" (non-blank), "non_json_lines" (lines that are not
+                    a JSON object), "events" (records per event type),
+                    "steps" (steps per step_type), "tools" (tool steps per
+                    tool name), "steps_not_done", "agent_responses_without_text",
+                    "init_tools" (tools the init event lists)
+  unknown           what this tool was not written for: "events", "step_types",
+                    "tools" and "states" (names), and "fields": {"field",
+                    "count", "first_line", "sample"} for each unexpected key,
+                    named like result.error or step_update.thinking_delta
+  other_events      records of unknown event types: {"line", "event",
+                    "record"} with the record as compact JSON, cut
+  other_steps       steps of unknown step types: {"step_index", "step_type",
+                    "state", "records", "last_record"}
+  warnings          plain sentences: no init or result event, lines that are
+                    not JSON, steps that never finished, several
+                    conversations in one file, a step without its path or
+                    command parameter, records not shown
+  An entry carries "conversation_id" only when its step belongs to another
+  conversation than the top-level one.
+
+NOTES (seen in agy 1.5.27)
+  - The prompt is not in the stream: the user_input step has no text.
+  - Most agent_response steps are one DONE record with usage and no text (the
+    model only called tools). In the sessions seen, the only step with text
+    was the last one, and it equalled "response".
+  - num_turns was 1 in sessions of 2, 8 and 15 agent_response steps, so it
+    does not count model calls; count those in counts.steps.agent_response.
+  - A read_file output is a size, e.g. "65 lines, 3192 bytes", not content.
+    edit_file and write_file records carry only the Path: no content, no
+    diff and no output, so what was written is not in the stream.
+  - A run_command output starts "Command exited with code N.", a blank line,
+    "Command output:", then the text, with \\r\\n line ends. A long output is
+    replaced by a notice ("The tool's output was truncated ... file at
+    file:///...output.txt."), then a preview with the middle left out; the
+    path in that notice is reported as "full_output_file".
+  - A long parameter is cut by agy before it is written: a CommandLine came
+    out as 512 characters plus "…". The whole command is not in the stream.
+  - The tool names in step records (read_file, edit_file, write_file,
+    run_command, update_steps) are not the names the init event lists
+    (view_file, replace_file_content, write_to_file ...).
+
+EXIT STATUS
+  0  a summary was printed, also for a cut or odd file (read "warnings")
+  1  the file could not be read
+  2  bad usage
+
+EXAMPLES
+  agy-session-summary --stream /tmp/run1/out.jsonl
+  agy-session-summary --stream /tmp/run1/out.jsonl --max-output-chars 0 --max-response-chars 500
+  agy-session-summary --stream /tmp/run1/out.jsonl --keys status,complete,commands,files_written --output-cut middle
+  agy -p "..." --output-format stream-json | agy-session-summary --stream - --keys status,response
+"""
+
+KNOWN_EVENTS = ("init", "step_update", "result")
+KNOWN_STEP_TYPES = ("user_input", "agent_response", "tool")
+KNOWN_STATES = ("ACTIVE", "DONE")
+READ_TOOLS = ("read_file",)
+WRITE_TOOLS = ("edit_file", "write_file")
+COMMAND_TOOLS = ("run_command",)
+OTHER_KNOWN_TOOLS = ("update_steps",)
+KNOWN_FIELDS = {
+    "top": ("event", "conversation_id"),
+    "init": ("conversation_id", "model", "cwd", "tools", "permission_mode"),
+    "step_update": ("conversation_id", "step_index", "state", "step_type", "tool_name", "tool_info",
+                    "duration_seconds", "text_delta", "usage"),
+    "tool_info": ("name", "parameters", "output"),
+    "result": ("conversation_id", "status", "response", "duration_seconds", "num_turns", "usage"),
+}
+# Parameter names, lower case with underscores removed. Seen: Path, CommandLine.
+PATH_KEYS = ("path", "absolutepath", "targetfile", "filepath", "file")
+COMMAND_KEYS = ("commandline", "command", "cmd")
+OUTPUT_KEYS = ("stream", "conversation_id", "model", "cwd", "permission_mode", "status", "complete",
+               "duration_seconds", "num_turns", "usage", "usage_from_steps", "response_chars", "response",
+               "tool_calls", "commands", "files_read", "files_written", "skill_files_read", "agent_messages",
+               "counts", "unknown", "other_events", "other_steps", "warnings")
+NO_EVENT = "(no event field)"
+NO_STEP_TYPE = "(no step_type)"
+NO_TOOL = "(unnamed)"
+NO_STATE = "(no state)"
+OTHER_CUT = 400
+
+SURROGATE_RE = re.compile("[\ud800-\udfff]")
+EXIT_RE = re.compile(r"^Command exited with code (-?\d+)\.", re.M)
+OUTPUT_MARK_RE = re.compile(r"^Command output:[ \t]*\r?\n?", re.M)
+FILE_URL_RE = re.compile(r"file://(\S+)")
+SKILL_TOKEN_RE = re.compile(r"""[^\s'"`;|&<>()]*SKILL\.md""")
+SEGMENT_SPLIT_RE = re.compile(r"\s*(?:&&|\|\||;|\||\n)\s*")
+HEREDOC_RE = re.compile(r"""(?<!<)<<(?!<)-?\s*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([A-Za-z_][\w.-]*))""")
+SHELL_KEYWORDS = ("do", "then", "else", "elif", "if", "while", "until", "time", "!", "{", "(")
+
+
+def as_text(v):
+    """A value as text: strings as they are (a surrogate pair split over two
+    chunks put back together), anything else as compact JSON."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        if SURROGATE_RE.search(v):
+            v = v.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+        return v
+    return json.dumps(v, ensure_ascii=False)
+
+
+def cut(text, n, mode="head"):
+    """text cut to n characters (n < 0: no cut), with what was left off counted."""
+    if text is None or n < 0 or len(text) <= n:
+        return text
+    more = len(text) - n
+    if mode == "middle" and n >= 2:
+        head = (n + 1) // 2
+        return text[:head] + "…(+%d chars)…" % more + text[len(text) - (n - head):]
+    return text[:n] + "…(+%d chars)" % more
+
+
+def cut_values(v, n):
+    """v with every string inside it cut to n characters."""
+    if n < 0:
+        return v
+    if isinstance(v, str):
+        return cut(v, n)
+    if isinstance(v, list):
+        return [cut_values(x, n) for x in v]
+    if isinstance(v, dict):
+        return dict((k, cut_values(x, n)) for k, x in v.items())
+    return v
+
+
+def name_of(v):
+    """A value used as a name or a dictionary key: itself when it is a string."""
+    if v is None or isinstance(v, str):
+        return v
+    return json.dumps(v, ensure_ascii=False, sort_keys=True)
+
+
+def param(params, names):
+    """The first string parameter whose name is one of names, case and underscores aside."""
+    if not isinstance(params, dict):
+        return None
+    norm = {}
+    for k, v in params.items():
+        if isinstance(k, str) and isinstance(v, str):
+            norm.setdefault(k.replace("_", "").lower(), v)
+    for n in names:
+        if n in norm:
+            return norm[n]
+    return None
+
+
+def full_output_file(out):
+    """The file agy saved a whole tool output to, read off the notice that
+    starts an output too long for the stream."""
+    if not isinstance(out, str):
+        return None
+    first = out.split("\n", 1)[0]
+    if "truncated" not in first:
+        return None
+    m = FILE_URL_RE.search(first)
+    return unquote(m.group(1).rstrip(".,;:)")) if m else None
+
+
+def split_command_output(out):
+    """(exit_code, what the command printed) from a run_command output."""
+    if not isinstance(out, str):
+        return None, out
+    mark = OUTPUT_MARK_RE.search(out)
+    head = out[:mark.start()] if mark else out[:1000]
+    m = EXIT_RE.search(head)
+    code = int(m.group(1)) if m else None
+    if mark:
+        body = out[mark.end():]
+    elif m and not head[:m.start()].strip():
+        body = out[m.end():].lstrip("\r\n")
+    else:
+        body = out
+    return code, body
+
+
+def expand_braces(s):
+    """Shell brace expansion for comma lists: a{b,c}d -> abd, acd (nested too)."""
+    start = s.find("{")
+    while start != -1:
+        depth, parts, last, end = 0, [], start + 1, -1
+        for i in range(start, len(s)):
+            c = s[i]
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    parts.append(s[last:i])
+                    end = i
+                    break
+            elif c == "," and depth == 1:
+                parts.append(s[last:i])
+                last = i + 1
+        if end != -1 and len(parts) > 1:
+            out = []
+            for p in parts:
+                out.extend(expand_braces(s[:start] + p + s[end + 1:]))
+            return out
+        start = s.find("{", start + 1)
+    return [s]
+
+
+def strip_heredocs(command):
+    """A shell command without the bodies of its here-documents: their text is data."""
+    lines = (command or "").split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        out.append(lines[i])
+        tags = [a or b or c for a, b, c in HEREDOC_RE.findall(lines[i])]
+        i += 1
+        for tag in tags:
+            while i < len(lines) and lines[i].strip() != tag:
+                i += 1
+            i += 1
+    return "\n".join(out)
+
+
+def skill_files_in(command, cwd):
+    """(path, verb) for each SKILL.md path a shell command names; verb is the
+    command word of the pipeline segment that names it."""
+    out = []
+    for seg in SEGMENT_SPLIT_RE.split(strip_heredocs(command)):
+        words = [w for w in seg.split() if "=" not in w.split("/")[0] or w.startswith(("/", "."))]
+        while words and words[0] in SHELL_KEYWORDS:
+            words.pop(0)
+        verb = os.path.basename(words[0]) if words else ""
+        for tok in SKILL_TOKEN_RE.findall(seg):
+            for p in expand_braces(tok):
+                if os.path.basename(p) != "SKILL.md":
+                    continue
+                if cwd and not p.startswith(("/", "~", "$")):
+                    p = os.path.normpath(os.path.join(cwd, p))
+                if (p, verb) not in out:
+                    out.append((p, verb))
+    return out
+
+
+def summarize(fh, label, a):
+    lines = non_json = last_line = 0
+    non_json_first = None
+    non_json_last = 0
+    non_json_last_cut = False
+    events = collections.OrderedDict()
+    inits, results = [], []
+    steps = collections.OrderedDict()
+    other_events, other_events_total = [], 0
+    fields = collections.OrderedDict()
+    warnings = []
+    other_cut = a.max_output_chars if a.max_output_chars != 0 else OTHER_CUT
+
+    def note(where, obj, line):
+        for k, v in obj.items():
+            if k in KNOWN_FIELDS[where]:
+                continue
+            name = "%s.%s" % (where, k)
+            if name in fields:
+                fields[name]["count"] += 1
+            else:
+                fields[name] = {"field": name, "count": 1, "first_line": line, "sample": cut(as_text(v), 200)}
+
+    for n, raw in enumerate(fh, 1):
+        line = raw.strip().lstrip("﻿")
+        if not line:
+            continue
+        lines += 1
+        last_line = n
+        try:
+            o = json.loads(line)
+        except ValueError:
+            o = None
+        if not isinstance(o, dict):
+            non_json += 1
+            non_json_last = n
+            non_json_last_cut = o is None and line.startswith("{")
+            if non_json_first is None:
+                non_json_first = (n, line)
+            continue
+        ev = o.get("event")
+        name = ev if isinstance(ev, str) and ev else NO_EVENT
+        events[name] = events.get(name, 0) + 1
+        if name not in KNOWN_EVENTS:
+            other_events_total += 1
+            if len(other_events) < a.max_other_records:
+                other_events.append({"line": n, "event": name,
+                                     "record": cut(json.dumps(o, ensure_ascii=False), other_cut)})
+            continue
+        payload = o.get(name)
+        if isinstance(payload, dict):
+            note("top", dict((k, v) for k, v in o.items() if k != name), n)
+        else:                            # not seen: the fields at the top level, without the wrapper
+            payload = dict((k, v) for k, v in o.items() if k != "event")
+        note(name, payload, n)
+        top_conv = o.get("conversation_id")
+        if name == "init":
+            inits.append((n, top_conv or payload.get("conversation_id"), payload))
+        elif name == "result":
+            results.append((n, payload.get("conversation_id") or top_conv, payload))
+        else:
+            conv = name_of(payload.get("conversation_id") or top_conv)
+            idx = payload.get("step_index")
+            key = (conv, name_of(idx) if not isinstance(idx, (int, float)) else idx) if idx is not None else ("line", n)
+            st = steps.get(key)
+            if st is None:
+                st = steps[key] = {"conversation_id": conv, "step_index": idx, "step_type": None, "state": None,
+                                   "duration_seconds": None, "usage": None, "text": [], "tool": None,
+                                   "parameters": None, "has_output": False, "output": None, "records": 0,
+                                   "first_line": n, "last_record": None}
+            st["records"] += 1
+            if payload.get("step_type") is not None:
+                st["step_type"] = name_of(payload["step_type"])
+            if payload.get("state") is not None:
+                st["state"] = name_of(payload["state"])
+            if payload.get("duration_seconds") is not None:
+                st["duration_seconds"] = payload["duration_seconds"]
+            if isinstance(payload.get("usage"), dict):
+                st["usage"] = payload["usage"]
+            if isinstance(payload.get("text_delta"), str):
+                st["text"].append(payload["text_delta"])
+            ti = payload.get("tool_info")
+            if isinstance(ti, dict):
+                note("tool_info", ti, n)
+                if ti.get("parameters") is not None:
+                    st["parameters"] = ti["parameters"]
+                if "output" in ti:
+                    st["has_output"], st["output"] = True, ti["output"]
+            else:
+                ti = {}
+            tool = payload.get("tool_name") or ti.get("name")
+            if tool is not None:
+                st["tool"] = name_of(tool)
+            if st["step_type"] not in KNOWN_STEP_TYPES:
+                st["last_record"] = payload
+
+    # ---- header facts
+    if lines == 0:
+        warnings.append("the file has no lines: nothing was saved from the session")
+    elif not any(e in events for e in KNOWN_EVENTS):
+        warnings.append("no init, step_update or result event in the file: it is not the stdout of "
+                        "`agy -p ... --output-format stream-json` (was --output-format left off?)")
+    if non_json:
+        n1, text1 = non_json_first
+        w = "%d line(s) are not JSON objects; the first is line %d, which starts '%s'" % (
+            non_json, n1, text1[:60])
+        if non_json_last == last_line and non_json_last_cut:
+            w += "; the last line of the file (line %d) is a record that stops early, so the file was probably " \
+                 "cut mid-record" % last_line
+        warnings.append(w)
+    init = inits[0][2] if inits else {}
+    if not inits and lines:
+        warnings.append("no init event: model, cwd and permission_mode are null")
+    if len(inits) > 1:
+        warnings.append("%d init events (lines %s): model, cwd and permission_mode are the first one's"
+                        % (len(inits), ", ".join(str(i[0]) for i in inits)))
+    res = results[-1][2] if results else None
+    if res is None and lines:
+        warnings.append("no result event: the session did not finish or the file is cut short; status, "
+                        "duration_seconds, num_turns, usage and response are null")
+    if len(results) > 1:
+        warnings.append("%d result events (lines %s): status, usage and response are the last one's"
+                        % (len(results), ", ".join(str(r[0]) for r in results)))
+    main_conv = None
+    for cand in ([inits[0][1]] if inits else []) + ([results[-1][1]] if results else []) + \
+            [st["conversation_id"] for st in steps.values()]:
+        if cand is not None:
+            main_conv = name_of(cand)
+            break
+    convs = []
+    for c in [name_of(i[1]) for i in inits] + [st["conversation_id"] for st in steps.values()] + \
+            [name_of(r[1]) for r in results]:
+        if c is not None and c not in convs:
+            convs.append(c)
+    if len(convs) > 1:
+        warnings.append("%d conversation ids in the file (%s): entries of the others carry \"conversation_id\""
+                        % (len(convs), ", ".join(convs)))
+    cwd = init.get("cwd") if isinstance(init.get("cwd"), str) else None
+    response = as_text(res.get("response")) if res else None
+
+    # ---- steps
+    read_tools = READ_TOOLS + tuple(a.read_tool)
+    write_tools = WRITE_TOOLS + tuple(a.write_tool)
+    command_tools = COMMAND_TOOLS + tuple(a.command_tool)
+    known_tools = read_tools + write_tools + command_tools + OTHER_KNOWN_TOOLS
+    step_counts, tool_counts = collections.OrderedDict(), collections.OrderedDict()
+    tool_calls, commands, files_read, files_written, skills, messages = [], [], [], [], [], []
+    other_steps, other_steps_total, not_done, no_text = [], 0, [], 0
+    usage_sum, states_seen = collections.OrderedDict(), []
+    for st in steps.values():
+        stype = st["step_type"] or NO_STEP_TYPE
+        idx = st["step_index"]
+        step_counts[stype] = step_counts.get(stype, 0) + 1
+        if st["state"] not in states_seen:
+            states_seen.append(st["state"])
+        if st["state"] != "DONE":
+            not_done.append(idx)
+        if st["usage"]:
+            for k, v in st["usage"].items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    usage_sum[k] = usage_sum.get(k, 0) + v
+        foreign = st["conversation_id"] is not None and st["conversation_id"] != main_conv
+
+        if stype == "tool":
+            tool = st["tool"] or NO_TOOL
+            tool_counts[tool] = tool_counts.get(tool, 0) + 1
+            marks = (len(skills), len(files_written))
+            params = st["parameters"]
+            out_text = as_text(st["output"]) if st["has_output"] else None
+            saved = full_output_file(out_text)
+            e = collections.OrderedDict([("step_index", idx), ("tool", tool)])
+            if a.max_param_chars != 0:
+                e["parameters"] = cut_values(params, a.max_param_chars)
+            e["state"] = st["state"]
+            e["duration_seconds"] = st["duration_seconds"]
+            if a.max_output_chars != 0:
+                e["output"] = cut(out_text, a.max_output_chars, a.output_cut)
+            if saved:
+                e["full_output_file"] = saved
+            if foreign:
+                e["conversation_id"] = st["conversation_id"]
+            tool_calls.append(e)
+            if tool in command_tools:
+                command = param(params, COMMAND_KEYS)
+                if command is None:
+                    warnings.append("step %s: %s has no command parameter (parameters: %s)"
+                                    % (idx, tool, cut(as_text(params), 120)))
+                code, body = split_command_output(out_text)
+                c = collections.OrderedDict([("step_index", idx), ("command", command), ("exit_code", code),
+                                             ("state", st["state"])])
+                if a.max_output_chars != 0:
+                    c["output"] = cut(body, a.max_output_chars, a.output_cut)
+                if command and command.endswith("…"):
+                    c["command_cut_by_agy"] = True
+                if saved:
+                    c["full_output_file"] = saved
+                if foreign:
+                    c["conversation_id"] = st["conversation_id"]
+                commands.append(c)
+                for p, verb in skill_files_in(command or "", cwd):
+                    skills.append(collections.OrderedDict([("step_index", idx), ("path", p), ("verb", verb),
+                                                           ("exit_code", code)]))
+            if tool in read_tools or tool in write_tools:
+                p = param(params, PATH_KEYS)
+                if p is None:
+                    warnings.append("step %s: %s has no path parameter (parameters: %s)"
+                                    % (idx, tool, cut(as_text(params), 120)))
+                elif tool in read_tools:
+                    files_read.append(p)
+                    if os.path.basename(p) == "SKILL.md":
+                        skills.append(collections.OrderedDict([("step_index", idx), ("path", p), ("verb", tool)]))
+                if tool in write_tools and p is not None:
+                    files_written.append(collections.OrderedDict([("step_index", idx), ("path", p), ("tool", tool),
+                                                                  ("state", st["state"])]))
+            if foreign:
+                for entry in skills[marks[0]:] + files_written[marks[1]:]:
+                    entry["conversation_id"] = st["conversation_id"]
+        elif stype == "agent_response":
+            text = as_text("".join(st["text"]))
+            if not text:
+                no_text += 1
+                continue
+            m = collections.OrderedDict([("step_index", idx), ("state", st["state"]), ("chars", len(text))])
+            if response is not None and text.strip() == response.strip():
+                m["is_response"] = True
+            if a.max_message_chars != 0:
+                m["text"] = cut(text, a.max_message_chars)
+            if foreign:
+                m["conversation_id"] = st["conversation_id"]
+            messages.append(m)
+        elif stype != "user_input":
+            other_steps_total += 1
+            if len(other_steps) < a.max_other_records:
+                other_steps.append(collections.OrderedDict([
+                    ("step_index", idx), ("step_type", stype), ("state", st["state"]), ("records", st["records"]),
+                    ("last_record", cut(json.dumps(st["last_record"], ensure_ascii=False), other_cut))]))
+
+    if not_done:
+        warnings.append("%d step(s) did not reach DONE (step_index %s); in a file that was cut short they were "
+                        "still running when it ends"
+                        % (len(not_done), ", ".join(str(i) for i in not_done[:20])
+                           + (" ..." if len(not_done) > 20 else "")))
+    if other_events_total > len(other_events):
+        warnings.append("%d more record(s) of unknown event types are not shown; raise --max-other-records"
+                        % (other_events_total - len(other_events)))
+    if other_steps_total > len(other_steps):
+        warnings.append("%d more step(s) of unknown step types are not shown; raise --max-other-records"
+                        % (other_steps_total - len(other_steps)))
+
+    tools_listed = init.get("tools")
+    out = collections.OrderedDict()
+    out["stream"] = label
+    out["conversation_id"] = main_conv
+    out["model"] = init.get("model")
+    out["cwd"] = init.get("cwd")
+    out["permission_mode"] = init.get("permission_mode")
+    out["status"] = res.get("status") if res else None
+    out["complete"] = res is not None
+    out["duration_seconds"] = res.get("duration_seconds") if res else None
+    out["num_turns"] = res.get("num_turns") if res else None
+    out["usage"] = res.get("usage") if res else None
+    out["usage_from_steps"] = usage_sum or None
+    out["response_chars"] = len(response) if response is not None else None
+    out["response"] = cut(response, a.max_response_chars)
+    out["tool_calls"] = tool_calls
+    out["commands"] = commands
+    out["files_read"] = files_read
+    out["files_written"] = files_written
+    out["skill_files_read"] = skills
+    out["agent_messages"] = messages
+    out["counts"] = collections.OrderedDict([
+        ("lines", lines), ("non_json_lines", non_json), ("events", events), ("steps", step_counts),
+        ("tools", tool_counts), ("steps_not_done", len(not_done)), ("agent_responses_without_text", no_text),
+        ("init_tools", len(tools_listed) if isinstance(tools_listed, list) else None)])
+    out["unknown"] = collections.OrderedDict([
+        ("events", [e for e in events if e not in KNOWN_EVENTS]),
+        ("step_types", [s for s in step_counts if s not in KNOWN_STEP_TYPES]),
+        ("tools", [t for t in tool_counts if t not in known_tools]),
+        ("states", [s if s is not None else NO_STATE for s in states_seen if s not in KNOWN_STATES]),
+        ("fields", list(fields.values()))])
+    out["other_events"] = other_events
+    out["other_steps"] = other_steps
+    out["warnings"] = warnings
+    if a.max_response_chars == 0:
+        del out["response"]
+    return out
+
+
+def render(out):
+    """The summary as JSON laid out for reading: one top-level key per line,
+    one list entry per line, and one level of keys for an object that holds
+    objects or lists."""
+    def one(v):
+        return json.dumps(v, ensure_ascii=False)
+
+    def block(items, opener, closer):
+        if not items:
+            return opener + closer
+        return opener + "\n" + ",\n".join("    " + i for i in items) + "\n  " + closer
+
+    rows = []
+    for k, v in out.items():
+        if isinstance(v, list):
+            text = block([one(e) for e in v], "[", "]")
+        elif isinstance(v, dict) and any(isinstance(x, (dict, list)) for x in v.values()):
+            text = block(["%s: %s" % (one(kk), one(vv)) for kk, vv in v.items()], "{", "}")
+        else:
+            text = one(v)
+        rows.append("  %s: %s" % (one(k), text))
+    return "{\n" + ",\n".join(rows) + "\n}\n" if rows else "{}\n"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        sys.stderr.write("%s: %s. Run `%s --help` for the flags and an example.\n" % (PROG, message, PROG))
+        sys.exit(2)
+
+
+def chars(v):
+    if v.strip().lower() == "all":
+        return -1
+    try:
+        n = int(v)
+    except ValueError:
+        n = -1
+    if n < 0:
+        raise argparse.ArgumentTypeError("expected a whole number of characters, 0 or more, or the word all; got %r" % v)
+    return n
+
+
+def count(v):
+    try:
+        n = int(v)
+    except ValueError:
+        n = -1
+    if n < 0:
+        raise argparse.ArgumentTypeError("expected a whole number, 0 or more; got %r" % v)
+    return n
+
+
+def main(argv):
+    if any(x in ("-h", "--help") for x in argv):
+        sys.stdout.write(HELP)
+        return 0
+    p = Parser(prog=PROG, add_help=False, allow_abbrev=False)
+    p.add_argument("--stream", metavar="FILE")
+    p.add_argument("--max-output-chars", type=chars, default=400, metavar="N")
+    p.add_argument("--output-cut", choices=("head", "middle"), default="head")
+    p.add_argument("--max-response-chars", type=chars, default=-1, metavar="N")
+    p.add_argument("--max-message-chars", type=chars, default=1500, metavar="N")
+    p.add_argument("--max-param-chars", type=chars, default=-1, metavar="N")
+    p.add_argument("--keys", metavar="K1,K2,...")
+    p.add_argument("--read-tool", action="append", default=[], metavar="NAME")
+    p.add_argument("--write-tool", action="append", default=[], metavar="NAME")
+    p.add_argument("--command-tool", action="append", default=[], metavar="NAME")
+    p.add_argument("--max-other-records", type=count, default=20, metavar="N")
+    a = p.parse_args(argv)
+    if not a.stream:
+        p.error("no input: pass the saved output of `agy -p ... --output-format stream-json` as --stream FILE "
+                "(or --stream - for stdin)")
+    keys = None
+    if a.keys is not None:
+        keys = [k.strip() for k in a.keys.split(",") if k.strip()]
+        bad = [k for k in keys if k not in OUTPUT_KEYS]
+        if bad or not keys:
+            p.error("--keys %s: %s. The keys are: %s"
+                    % (a.keys, ("no such key " + ", ".join(bad)) if bad else "no key named", ", ".join(OUTPUT_KEYS)))
+    try:
+        if a.stream == "-":
+            label = "-"
+            fh = open(sys.stdin.fileno(), "r", encoding="utf-8", errors="replace", newline="\n", closefd=False)
+        else:
+            label = os.path.abspath(a.stream)
+            fh = open(a.stream, "r", encoding="utf-8", errors="replace", newline="\n")
+        with fh:
+            out = summarize(fh, label, a)
+    except OSError as e:
+        sys.stderr.write("%s: cannot read %s: %s. Pass the file that holds the stdout of "
+                         "`agy -p ... --output-format stream-json` as --stream FILE, or - for stdin.\n"
+                         % (PROG, a.stream, e.strerror or e))
+        return 1
+    if not any(e in out["counts"]["events"] for e in KNOWN_EVENTS):
+        sys.stderr.write("%s: warning: %s\n" % (PROG, out["warnings"][0] if out["warnings"] else "no events"))
+    if keys is not None:
+        out = collections.OrderedDict((k, out[k]) for k in OUTPUT_KEYS if k in keys and k in out)
+    data = render(out).encode("utf-8", "replace")
+    try:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    except BrokenPipeError:
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
